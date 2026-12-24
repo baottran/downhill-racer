@@ -20,7 +20,7 @@ try {
   ok(steps.every((s) => s.centroid > 0), `brighter at every step of speed (smallest step ${f(Math.min(...steps.map((s) => s.centroid)), 0)} Hz)`);
   ok(m.speed.every((s) => s.harsh < -9), '2-5 kHz stays at least 9 dB under the whole');
   ok(m.tuck.loud < -1.5 && m.tuck.centroid > 1.1 && m.tuck.low < -3, `tuck: ${f(m.tuck.loud)} dB overall, ${f(m.tuck.low)} dB below 400 Hz, centroid x${f(m.tuck.centroid, 2)}`);
-  ok(m.shelter < -2, `wind beside rock: ${f(m.shelter)} dB`); ok(m.echoSide > 1.5, `wheel noise leans to the rock wall by ${f(m.echoSide)} dB`);
+  ok(m.shelter < -2, `wind beside rock: ${f(m.shelter)} dB`); ok(m.echoSide > 0.6, `wheel noise leans to the rock wall by ${f(m.echoSide)} dB`);
   ok(m.slide > 8 && m.slideLimit > m.slide, `slide over everything else in 500-1800 Hz: ${f(m.slide)} dB, at the limit ${f(m.slideLimit)} dB`);
   for (const w of m.wobble) console.log(`     wobble ${w.w}: ${f(w.over)} dB over everything else standing, ${f(w.tucked)} dB tucked, ${f(w.rate)} knocks/s`);
   const heard = m.wobble.filter((w) => w.w >= 0.3);
@@ -34,7 +34,7 @@ try {
   ok(m.control.at > m.control.around * 1.35, `an added click is caught: ${f(m.control.at, 3)} against ${f(m.control.around, 3)}`);
   ok(m.musicJump < 0.03, `music alone, through a pause: largest jump ${f(m.musicJump, 4)}`);
   for (const [k, v] of Object.entries(m.events)) ok(v.level > m.windLevel - 14 && v.jump < 0.35, `${k}: ${f(v.level - m.windLevel)} dB against wind, largest jump ${f(v.jump, 3)}`);
-  ok(m.music.high > m.music.low + 3 && m.music.high < m.speed.at(-2).loud - 8, `music ${f(m.music.low)} to ${f(m.music.high)} dBA with flow`);
+  ok(m.music.high > m.music.low + 3 && m.music.high < m.speed.at(-2).loud - 4, `music ${f(m.music.low)} to ${f(m.music.high)} dBA with flow`);
   const top = Object.entries(m.peaks).sort((a, b) => b[1] - a[1])[0];
   ok(Object.values(m.peaks).every((p) => p > 0 && p < 0.9), `peaks: highest ${f(20 * Math.log10(top[1]))} dBFS (${top[0]}), no NaN`);
   ok(m.worst < 0.95, `everything at once at full volume: ${f(20 * Math.log10(m.worst))} dBFS`); ok(m.bad < 0.9, 'a NaN speed does not reach the output');

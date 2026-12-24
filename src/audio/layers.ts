@@ -32,12 +32,12 @@ export class Wind {
   update(r: RideState, a: Around, space: number): void {
     const t = this.kit.ctx.currentTime, u = pace(r.speed), k = r.tuck, shelter = Math.max(a.shelterL, a.shelterR);
     const level = u ** 1.55 * a.moving * space * (1 - 0.42 * shelter);
-    const roar = 0.42 * level * lerp(1, 0.3, k) * (1 + 0.4 * r.brake), body = 0.42 * level * lerp(1, 0.8, k);
-    const beat = u * lerp(0.55, 0.22, k);
+    const roar = 0.42 * level * lerp(1, 0.5, k) * (1 + 0.4 * r.brake), body = 0.42 * level * lerp(1, 0.8, k);
+    const beat = u * lerp(0.26, 0.16, k); // slow swells, never a flutter
     this.roarF.to((170 + 780 * u) * lerp(1, 0.75, k) * (1 - 0.3 * shelter), t); this.roarG.to(roar, t); this.roarB.to(roar * beat, t);
-    this.bodyF.to((320 + 780 * u) * lerp(1, 1.6, k), t); this.bodyQ.to(lerp(0.5, 1.9, k), t); this.bodyG.to(body, t); this.bodyB.to(body * beat, t);
-    this.airF.to(1300 + 5600 * u, t); this.airG.to(0.075 * level * u * lerp(1, 0.9, k), t);
-    this.gust.to(0.4 + 1.9 * u, t, 0.2);
+    this.bodyF.to((300 + 480 * u) * lerp(1, 1.3, k), t); this.bodyQ.to(lerp(0.45, 0.6, k), t); // broad: a narrow band here whistles this.bodyG.to(body, t); this.bodyB.to(body * beat, t);
+    this.airF.to(1300 + 1700 * u, t); this.airG.to(0.035 * level * u * lerp(1, 0.9, k), t);
+    this.gust.to(0.3 + 0.35 * u, t, 0.2);
     this.pan.to(clamp(-0.22 * r.lean - 0.35 * r.yaw + 0.25 * (a.shelterL - a.shelterR), -0.5, 0.5), t, 0.12);
   }
 }
@@ -71,7 +71,7 @@ export class Wheels {
     const t = this.kit.ctx.currentTime, u = pace(r.speed), roll = a.rolling, load = 1 + 0.25 * Math.abs(r.lean), grip = 1 - 0.7 * r.slide;
     const spin = r.speed / (Math.PI * 0.07) * (1 + 0.015 * Math.abs(r.lean)); // 70 mm wheels
     this.a.to(spin, t); this.b.to(spin * 1.008, t);
-    this.humG.to(0.065 * u ** 1.1 * roll * load * grip, t); this.humF.to(180 + 620 * u, t);
+    this.humG.to(0.006 * u ** 1.1 * roll * load * grip, t); this.humF.to(180 + 620 * u, t);
     this.rumF.to(70 + 150 * u, t); this.rumG.to(0.14 * u ** 0.9 * roll, t);
     this.grainR.to(clamp(r.speed / 20, 0.03, 2.2), t); this.grainF.to(500 + 1100 * u, t); this.grainG.to(0.16 * u ** 1.05 * roll * load, t);
     const near = (clear: number) => 1 / (1 + (Math.max(clear, 0.3) / 3.5) ** 2);
@@ -102,7 +102,7 @@ export class Slide {
     // Faster and shallower sings higher; near the limit it drops, roughens and gets louder.
     const f = 560 + 420 * u + 260 * (1 - turn) - 130 * smoothstep(0.7, 1.2, grip);
     this.a.to(f, t, 0.03); this.b.to(f * 1.017, t, 0.03); this.focus.to(f * 1.35, t, 0.03);
-    this.cry.to(level * (0.2 + 0.14 * turn) * (0.65 + 0.45 * grip), t, 0.025); this.rough.to(level * (420 + 1100 * grip), t, 0.03);
+    this.cry.to(level * (0.07 + 0.05 * turn) * (0.65 + 0.45 * grip), t, 0.025); this.rough.to(level * (420 + 1100 * grip), t, 0.03);
     this.roarF.to(330 + 420 * u + 150 * grip, t, 0.04); this.roarG.to(level * (0.65 + 0.7 * turn) * (0.55 + 0.45 * u), t, 0.03);
     this.pan.to(clamp(r.slideAngle * 0.12, -0.2, 0.2), t);
     return level;

@@ -43,7 +43,7 @@ export class Music {
   update(dt: number, r: RideState): void {
     const t = this.kit.ctx.currentTime, u = pace(r.speed), riding = r.mode === 'riding';
     const swell = clamp(0.62 * (r.multiplier - 1) / 4 + (riding ? 0.38 * u : 0), 0, 1);
-    this.level.to(lerp(0.18, 0.55, swell), t, 1.2); this.tone.to(lerp(380, 1500, swell), t, 1.2);
+    this.level.to(lerp(0.12, 0.34, swell), t, 1.2); this.tone.to(lerp(380, 1500, swell), t, 1.2);
     this.chordLeft -= dt;
     if (this.chordLeft < 0) { const n = NEXT[this.chord]; this.chord = n[Math.floor(this.rand() * n.length)]; this.chordLeft = BEAT * 4 * (4 + Math.floor(this.rand() * 4)); }
     for (const p of this.pads) {

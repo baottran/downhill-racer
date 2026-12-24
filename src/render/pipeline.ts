@@ -1,6 +1,6 @@
 // Renderer, effect order and exposure. Only the main session adds or reorders passes.
 import * as THREE from 'three/webgpu';
-import { pass, mrt, output, normalView, velocity, vec2, vec3, vec4, float, uv, uniform, Fn, Loop, int, mix, screenCoordinate, fract, sin, dot, smoothstep,
+import { pass, mrt, output, normalView, velocity, vec2, vec3, vec4, float, uv, uniform, Fn, Loop, int, mix, screenCoordinate, fract, floor, atan, step, sin, dot, smoothstep,
   renderOutput, convertToTexture, packNormalToRGB, unpackRGBToNormal, sample, fog, normalWorldGeometry } from 'three/tsl';
 import { taau } from 'three/addons/tsl/display/TAAUNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
@@ -56,6 +56,10 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
   settings.watch((v) => scenePass.setResolutionScale(fx.has('taau') ? v.resolution : 1));
   const color = scenePass.getTextureNode('output'), depth = scenePass.getTextureNode('depth'), vel = scenePass.getTextureNode('velocity');
   const shutter = uniform(0.5);
+  // Speed at the edges: 0 below about 45 km/h, 1 at full pace. `travel` moves the streaks by distance ridden.
+  const rush = uniform(0), travel = uniform(0), aspect = uniform(16 / 9);
+  const fromEye: N = (uv() as N).sub(vec2(0.5, 0.47));
+  const rim: N = smoothstep(0.24, 0.62, fromEye.mul(vec2(1, 0.8)).length());
   let node: N = color;
   if (fx.has('ao')) {
     const normals = sample((u: N) => unpackRGBToNormal(scenePass.getTextureNode('normal').sample(u)));
@@ -73,6 +77,8 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
       // Reversed depth: distance is close to near / depth. Far ridges and sky stay sharp.
       const away = float(0.1).div((depth.sample(u).r as N).max(1e-6));
       v.mulAssign(smoothstep(170, 28, away));
+      // The rim of the picture streams outward whatever is there, sky included.
+      v.addAssign(fromEye.mul(rim).mul(rush).mul(0.17));
       const jitter = fract(sin(dot(screenCoordinate.xy, vec2(12.9898, 78.233))).mul(43758.5453)).sub(0.5);
       const own = src.sample(u).rgb;
       const sum: N = vec4(own, 1).toVar();
@@ -86,13 +92,25 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
     })();
   }
   if (fx.has('bloom')) { const t: N = convertToTexture(node); node = t.add(bloom(t, 0.3, 0.55, 1.0)); }
+  // Thin streaks of air and ice crystals rushing past, only around the rim.
+  const streaks: N = Fn(() => {
+    const p = fromEye.mul(vec2(aspect, 1)), r = p.length(), turn = atan(p.y, p.x).div(Math.PI * 2).add(0.5);
+    const layer = (lanes: number, speed: number, seed: number, width: number): N => {
+      const a = turn.mul(lanes), id = floor(a).add(seed), h = fract(sin(id.mul(127.1)).mul(43758.5453)), h2 = fract(h.mul(91.7).add(0.37));
+      const run = fract(float(1).div(r.add(0.25)).mul(0.55).add(travel.mul(speed).mul(h2.mul(0.5).add(0.75))).add(h)); // perspective: they speed up as they near you
+      const dash = smoothstep(0.0, 0.05, run).mul(smoothstep(h2.mul(0.16).add(0.10), 0.05, run));
+      const thin = smoothstep(width, 0, fract(a).sub(0.5).abs().mul(r)); // same thickness at any distance from the centre
+      return dash.mul(thin).mul(step(0.45, h));
+    };
+    return layer(110, 0.034, 3, 0.16).add(layer(190, 0.047, 71, 0.13).mul(0.6)).mul(smoothstep(0.42, 0.95, r)).mul(rush);
+  })();
   const exposure = uniform(1), edge = uniform(0);
   const fromCentre = (uv() as N).sub(0.5).length();
   const shade = float(1).sub(smoothstep(0.35, 0.85, fromCentre).mul(edge));
   const grain = fract(sin(dot(screenCoordinate.xy, vec2(39.3468, 11.135))).mul(24634.6345)).sub(0.5).div(255);
   const pipeline = new THREE.RenderPipeline(renderer);
   pipeline.outputColorTransform = false;
-  const toned: N = (renderOutput(vec4(node.rgb.mul(exposure).mul(shade), 1)) as N).rgb;
+  const toned: N = (renderOutput(vec4(node.rgb.mul(exposure).mul(shade).add(vec3(0.62, 0.78, 1.0).mul(streaks).mul(0.42)), 1)) as N).rgb;
   // Grade: firmer contrast and richer colour than the neutral tone curve, with cool shadows.
   const curve = mix(toned, toned.mul(toned).mul(vec3(3).sub(toned.mul(2))), 0.5);
   const grey = (curve as N).dot(vec3(0.2126, 0.7152, 0.0722));
@@ -117,11 +135,14 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
       // A little higher than the glow, so shadows stay short enough for one small map.
       sun.position.copy(sun.target.position).add(new THREE.Vector3(0.62, 0.42, -0.78).multiplyScalar(38));
       exposure.value = a.exposure;
-      edge.value = 0.18 + 0.22 * Math.min(1, ride.speed / 33);
+      const pace = Math.min(1, Math.max(0, (ride.speed - 12) / 19));
+      rush.value = pace * pace * (3 - 2 * pace) * Math.min(1.3, settings.values.blur) * (ride.mode === 'riding' ? 1 : 0.3);
+      travel.value = ride.s % 5000;
+      edge.value = 0.18 + 0.30 * pace;
     },
     resize(w, h) {
       renderer.setPixelRatio(Math.min(devicePixelRatio, 2560 / Math.max(w, 1)));
-      renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+      renderer.setSize(w, h); camera.aspect = w / h; aspect.value = w / h; camera.updateProjectionMatrix();
     },
     render(dt) {
       // Same streak length at any frame rate: about half a 60 fps frame of travel, doubled for drama.

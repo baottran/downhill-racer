@@ -15,7 +15,7 @@ Numbers marked * are starting values to be corrected by testing.
 | Mode | Free ride with flow score and personal best; no opponents or traffic |
 | Run | One hand-shaped descent, about 6 km, 4:00-4:45 |
 | Handling | Arcade with depth |
-| Risk | Cliffs, guardrails, speed wobble |
+| Risk | Cliffs and guardrails (speed wobble is switched off after play-testing: `wobble.enabled` in `tuning.ts`) |
 | Look | Stylized realism; dusk deepens into blue twilight on the way down |
 | Effects | Strong, individually adjustable, with a comfort preset |
 | Assets | Terrain, sky, snow and effects in code; free rigged rider and scanned rock/asphalt textures. User approves each download |
@@ -27,21 +27,21 @@ Assumed: keyboard and gamepad, single player, best score saved in the browser.
 
 | Move | Input | Good for | Cost |
 |---|---|---|---|
-| Tuck | W | Top speed | Weak cornering (0.45 g*). Above 90 km/h wobble fills in about 6 s* |
-| Carve | A/D, no W | Cornering (1.0 g*); settles wobble in about 1.5 s* | More air drag |
-| Air-brake | S | Gentle slowing (0.25 g*), slowly settles wobble | Loses flow |
-| Slide | Space + A/D | Tight corners (1.2 g*), clears wobble, sparks | Scrubs speed (0.6-0.8 g*); too long spins out, too late runs wide |
+| Tuck | W | Top speed | Weak cornering (0.45 g*) |
+| Carve | A/D, no W | Cornering (1.0 g*) | More air drag |
+| Air-brake | S | Gentle slowing (0.25 g*) | Loses flow |
+| Drift | Space + A/D | Like drifting a car: tight corners (2.4 g*) with speed kept, flicks side to side, sparks | Scrubs speed on straights (0.3 g*) and when entering above about 95 km/h; never spins out |
 
-- **Core decision:** how long to hold the tuck before wobble or the next corner forces you out of it.
+- **Core decision:** how late to leave the tuck, and how fast to enter the drift, for the next corner.
 - **Also:** R restarts instantly, Esc pauses, gamepad equivalents. Lean ramps in over 0.15-0.25 s* on keyboard. First-run prompts teach each move.
 - **Downhill pull:** 2.5 times* real gravity along the slope. With real gravity a full tuck on a 9% road tops out near 81 km/h, too slow for this run.
 - **Start:** two or three pushes to about 30 km/h.
-- **Rail scrape:** sparks, lost speed and flow. **Full wobble:** 1 s of visible and audible warning, then a crash.
+- **Rail scrape:** sparks, lost speed and flow.
 - **Crash:** tumble of at most 1.2 s, quick fade, then already rolling at 60% of section speed (at least 45 km/h), clear of the next corner. Back above 70% of section speed within 5 s.
 
 **Flow score**
 - Points bank per metre, not per second, times a x1-x5 multiplier. Speed counts only above 70% of the section target.
-- Slides score once per corner, inside corner zones only, graded on lateness, exit speed and line.
+- Drifts score once per corner, inside corner zones only, graded on speed kept, how much of the bend was drifted, and line.
 - Near misses count under 0.6 m and above 70 km/h, once per object or per 50 m of rail.
 - A crash resets the multiplier, never the banked points.
 
@@ -55,7 +55,7 @@ section, 8-10 one-line goals, and 2-3 optional risky lines.
 | 1. Summit | 0.8 km | 8-9% | 80 m | 55 km/h | Snow walls, last orange glow; learn and build speed |
 | 2. Open sweepers | 1.4 km | 9% | 100 m | 90 km/h | Wide valley, first big reveal, first full tuck |
 | 3. Cliff traverse | 1.3 km | 9-10% | 80 m | 95 km/h | Rail one side, rock the other; highest sense of speed |
-| 4. Hairpins | 1.2 km | 9% | 22-25 m | 65 km/h | 3-4 splayed hairpins; slides and sparks |
+| 4. Hairpins | 1.2 km | 9% | 22-25 m | 80 km/h | 3-4 splayed hairpins; drifts and sparks |
 | 5. Fjord run | 1.3 km | 9-10%, flat for last 150 m | 130 m | 110 km/h | Dark water, village lights; top speed, finish |
 
 Total 6.0 km, about 4:26, about 550 m of drop.
@@ -71,12 +71,12 @@ In priority order. The first three do most of the work; screen effects only ampl
 
 1. **Things passing close by:** rail posts, reflector poles, dashes, cracks, snowbanks and rock at regular spacing.
 2. **Chase camera:** 1.5-1.7 m high cruising, 1.2-1.3 m in a tuck, 3-4 m behind, offset toward the outside of the next bend and looking 1-1.5 s ahead. It must see over the 0.75 m rail; 0.5 m is for photo shots only.
-3. **Sound:** wind, wheel hum, whooshes from posts and walls, wind shelter beside rock. Slide roar and a wobble rattle that starts before the visible wobble are gameplay cues.
+3. **Sound:** a soft, subtle wind leads. Wheels and passing posts are barely there (the hum was tiring in play). Quieter beside rock. The drift roar is the main gameplay cue.
 4. **Widening view:** 70 to 90 degrees horizontal (43 to 59 vertical, which is what Three.js uses), at most 8 degrees per second, moving closer as it widens so the rider keeps their size.
 5. **Motion blur:** along true motion, same strength at any frame rate; rider, horizon and the road beyond 40 m stay sharp.
-6. **Shake:** rotation only, under 0.3 degrees, no vertical bob. Camera roll at most 6 degrees. Wobble shakes the rider more than the camera.
+6. **Shake:** rotation only, under 0.3 degrees, no vertical bob. Camera roll at most 6 degrees.
 7. **Contrast:** brief calm, wide views between tight sections, so speed registers again.
-8. **Accents:** glove sparks with road glow, blowing snow streaks, jacket flutter, slight edge darkening.
+8. **Accents:** glove sparks with road glow, blowing snow streaks, jacket flutter, slight edge darkening. **Window edges:** outward blur and thin streaks from about 45 km/h, full near 110; centre and rider stay clear; follows the blur setting.
 
 **Comfort:** separate controls for blur, shake, roll and view widening, plus a comfort
 preset offered on first launch and chosen automatically when the system asks for reduced motion.

@@ -15,6 +15,11 @@ export function gripLimit(st: Pick<RideState, 'tuck' | 'brake' | 'slide'>): numb
   return lerp(lerp(lerp(T.grip.carve, T.grip.brake, st.brake), T.grip.tuck, st.tuck), T.grip.slide, st.slide) * G;
 }
 
+/** How steering turns into sideways force: what full steer adds (m/s2), and how much of the bend the board follows itself. */
+export function handling(st: Pick<RideState, 'tuck' | 'brake' | 'slide'>): { authority: number; follow: number } {
+  return { authority: lerp(gripLimit({ ...st, slide: 0 }), T.slide.authority * G, st.slide), follow: lerp(T.steer.follow, T.slide.follow, st.slide) };
+}
+
 const toward = (v: number, target: number, step: number) => v + clamp(target - v, -step, step);
 const num = (v: number, lo: number, hi: number) => (Number.isFinite(v) ? clamp(v, lo, hi) : 0);
 
@@ -35,7 +40,7 @@ export function respawnPoint(road: RoadQuery, s: number): { s: number; speed: nu
 const freshMemory = () => ({
   lastSteer: 0, jerk: 0, warned: false,
   pushTime: 0, pushGap: 0,
-  slideHeld: false, slideLean: 0, slideHeat: 0, slideCreep: 0, slideTime: 0, slideClean: true, slideLate: 0, slideCorner: -1, tuckLock: 0,
+  slideHeld: false, slideLean: 0, slideTime: 0, slideClean: true, slideEntry: 0, slideCorner: -1, tuckLock: 0,
   touching: 0, load: 0, near: [0, 0], nearLock: [-1, -1], sinceTouch: 9,
   crashSpeed: 0, finishSpeed: 0, respawned: false,
 });
@@ -91,13 +96,8 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
     const c = road.corners[m.slideCorner], near = !!c && st.s >= c.start - T.score.zoneBefore;
     // The way the player steers; if they are not steering, the way the road goes.
     st.slideDir = (Math.abs(steer) > 0.35 ? Math.sign(steer) : 0) || (near ? c.dir : 0) || Math.sign(st.lean) || 1;
-    m.slideLean = st.slideDir; m.slideTime = 0; m.slideClean = true; m.slideCreep = 0;
-    // How late was it? Compare with the slowing needed to make the bend.
+    m.slideLean = st.slideDir; m.slideTime = 0; m.slideClean = true; m.slideEntry = st.speed;
     if (!near) m.slideCorner = -1;
-    else {
-      const vc = carveSpeed(c), room = Math.max(3, c.start + 8 - st.s);
-      m.slideLate = clamp(((st.speed ** 2 - vc ** 2) / (2 * room * G) - 0.1) / 0.45, 0, 1);
-    }
     emit({ type: 'slideStart', dir: st.slideDir });
   }
 
@@ -105,9 +105,12 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
     const c = road.corners[m.slideCorner];
     let quality = 0;
     if (c && m.slideClean && m.slideTime >= T.score.minSlide && !run.slid.has(m.slideCorner)) {
-      const exit = smoothstep(0.7, 0.98, st.speed / carveSpeed(c)), line = smoothstep(-3.2, 0.3, st.d * c.dir);
-      const need = c.radius < T.score.tightRadius ? lerp(0.25, 1, m.slideLate) : m.slideLate;
-      quality = need * (0.4 + 0.35 * exit + 0.25 * line);
+      // Good drifts carry speed out of the bend, stay on it for most of its length, and hold a tidy line.
+      const kept = smoothstep(0.7, 0.97, st.speed / Math.max(m.slideEntry, 1)), line = smoothstep(-3.2, 0.3, st.d * c.dir);
+      const share = smoothstep(0.15, 0.6, (m.slideTime * st.speed) / (c.end - c.start)), tight = 1 - smoothstep(T.score.tightRadius, T.score.wideRadius, c.radius);
+      // It has to be a drift you needed: well above walking pace for this bend.
+      const brisk = smoothstep(0.6, 0.95, m.slideEntry / carveSpeed(c));
+      quality = tight * share * brisk * (0.35 + 0.4 * kept + 0.25 * line);
     }
     if (quality > 0.1) {
       run.slid.add(m.slideCorner);
@@ -124,21 +127,17 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
     // A press during the last slide's exit is remembered while held, and starts once the board is back in line.
     m.slideHeld = input.slide && (m.slideHeld || st.slideDir !== 0);
     // Space pressed a moment before the steering key: go the way the player then steers.
-    if (st.slideDir && m.slideTime < 0.3 && steer * st.slideDir < -0.5) { st.slideDir = -st.slideDir; m.slideLean = st.slideDir; }
+    // Also flick from one side to the other between linked bends, without letting go of Space.
+    if (st.slideDir && steer * st.slideDir < -0.5 && (m.slideTime < 0.3 || p.curvature * st.slideDir < 1 / 400)) { st.slideDir = -st.slideDir; m.slideLean = st.slideDir; }
     if (st.slideDir && ((!input.slide && m.slideTime >= S.minTime) || st.speed < S.minKeep)) endSlide(emit);
     st.slide = toward(st.slide, st.slideDir ? 1 : 0, dt / (st.slideDir ? S.inTime : S.outTime));
     const into = steer * m.slideLean;
-    if (st.slideDir) {
-      m.slideTime += dt;
-      m.slideHeat += dt * (1 + S.steerCost * into) * (1 + S.speedCost * smoothstep(S.fastFrom, S.fastTo, st.speed));
-      if (m.slideHeat > S.safeTime) m.slideCreep += S.creep * dt;
-    } else m.slideHeat = Math.max(0, m.slideHeat - S.recover * dt);
-    const angle = S.angle + S.angleSteer * into + m.slideCreep;
-    st.slideAngle = toward(st.slideAngle, st.slide * m.slideLean * angle, 6 * dt);
-    if (st.slideDir && Math.abs(st.slideAngle) >= S.spinAngle) crash('spin', emit);
+    if (st.slideDir) m.slideTime += dt;
+    st.slideAngle = toward(st.slideAngle, st.slide * m.slideLean * (S.angle + S.angleSteer * into), 7 * dt);
   }
 
   function updateWobble(dt: number, load: number, emit: (e: GameEvent) => void) {
+    if (!T.wobble.enabled) { st.wobble = 0; return; }
     const W = T.wobble, v = st.speed, jerky = smoothstep(W.jerkLow, W.jerkHigh, m.jerk), fast = clamp((v - W.speed) / (W.fullSpeed - W.speed), 0, 1);
     const on = smoothstep(W.speed - 1, W.speed + 0.5, v), tuck = smoothstep(0.3, 0.8, st.tuck);
     const fill = on * (tuck * (1 + W.jerkBoost * jerky) / lerp(W.fillSlow, W.fillFast, fast) + (1 - tuck) * jerky * W.jerkUpright);
@@ -235,7 +234,12 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
     const cap = gripLimit(st) * lerp(1, T.edge.gravelGrip, Math.min(1, gravel * 3));
     const need = p.curvature * v * v;
     const align = -Math.sin(st.yaw) * v * lerp(Q.alignFree, Q.alignSteering, Math.abs(steer));
-    const lat = clamp(st.lean * cap + need * Q.follow + align, -cap, cap);
+    const h = handling(st), S = T.slide, inBend = smoothstep(0, S.bendLoad, (need * m.slideLean) / G);
+    const inside = (st.d + Math.sin(st.yaw) * v * S.insideAhead) * m.slideLean;
+    // Counts the bend just ahead too, so an early press does not cut across the inside before the road turns.
+    const soon = road.sample(Math.min(road.length, st.s + v * S.insideSoon)).curvature * v * v;
+    const hold = -m.slideLean * st.slide * Math.max(inBend, smoothstep(0, S.bendLoad, (soon * m.slideLean) / G)) * S.insideHold * G * smoothstep(S.insideFrom, S.insideTo, inside);
+    const lat = clamp(st.lean * h.authority + need * h.follow + align + hold, -cap, cap);
     st.grip = Math.max(Math.abs(lat), Math.abs(need)) / cap;
 
     // Push-off kicks from a standstill or a near stop.
@@ -249,11 +253,12 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
 
     // Speed.
     const A = T.area, area = lerp(lerp(lerp(A.upright, A.brake, st.brake), A.tuck, st.tuck), A.slide, st.slide);
-    const spread = clamp((Math.abs(st.slideAngle) / Math.max(st.slide, 0.01) - 0.6) / 0.4, 0, 1);
     let a = (T.pull * G * p.grade) / Math.hypot(1, p.grade) - T.rolling * T.pull * G - T.airFactor * area * v * v + kick;
-    a -= T.cornerScrub * G * (lat / G) ** 2;
+    a -= T.cornerScrub * G * (lat / G) ** 2 * (1 - st.slide);
     a -= T.brake.slowing * G * st.brake * smoothstep(0, T.brake.fadeSpeed, v);
-    a -= G * st.slide * lerp(T.slide.slowMin, T.slide.slowMax, spread);
+    // A drift round a bend keeps its speed. Across a straight it scrubs, and so does going too fast even for a drift.
+    const over = clamp(Math.abs(need) / cap - 1, 0, 1);
+    a -= G * st.slide * (lerp(T.slide.slowStraight, T.slide.slowBend, inBend) + T.slide.overspeed * smoothstep(0, 0.5, over));
     a -= T.edge.gravelSlowing * G * gravel * smoothstep(0, 8, v);
     st.speed = Math.max(0, v + a * dt);
 

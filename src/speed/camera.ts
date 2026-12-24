@@ -7,7 +7,7 @@ import { clamp, lerp, noise3, smoothstep } from '../core/noise.ts';
 
 export function createCamera(view: View, road: RoadQuery, settings: Settings): System {
   const cam = view.camera, pos = new THREE.Vector3(), look = new THREE.Vector3(), rider = new THREE.Vector3(), t: Vec3 = { x: 0, y: 0, z: 0 };
-  let height = 1.6, side = 0, aheadD = 0, roll = 0, hfov = 70, heading = 0, fresh = true;
+  let height = 1.6, side = 0, aheadD = 0, roll = 0, drift = 0, hfov = 70, heading = 0, fresh = true;
   const ease = (v: number, target: number, rate: number, dt: number) => lerp(v, target, 1 - Math.exp(-rate * dt));
 
   function update({ dt, time, ride, paused }: FrameInfo) {
@@ -17,13 +17,14 @@ export function createCamera(view: View, road: RoadQuery, settings: Settings): S
     const bend = clamp(next.curvature * 60, -1, 1);
     const k = fresh ? 1e6 : 1;
     height = ease(height, lerp(1.66, 1.25, ride.tuck), 2.5 * k, dt || 1e-3);
+    drift = ease(drift, ride.slide, 5 * k, dt || 1e-3); // drifts swing wide of the camera, so it drops back to keep the board in view
     side = ease(side, -bend * 0.7, 1.6 * k, dt || 1e-3);
     aheadD = ease(aheadD, ride.d * 0.5, 3 * k, dt || 1e-3);
     heading = ease(heading, travel, 7 * k, dt || 1e-3);
     // The view widens gently; the camera moves in by the same amount, so the rider keeps their size.
-    const want = lerp(70, 70 + 20 * settings.values.fov, fast);
-    hfov += fresh ? want - hfov : clamp(want - hfov, -8 * dt, 8 * dt);
-    const half = Math.tan(hfov * Math.PI / 360), dist = 3.9 * Math.tan(35 * Math.PI / 180) / half + 0.35;
+    const want = lerp(70, 70 + 25 * settings.values.fov, fast);
+    hfov += fresh ? want - hfov : clamp(want - hfov, -10 * dt, 10 * dt);
+    const half = Math.tan(hfov * Math.PI / 360), dist = 3.9 * Math.tan(35 * Math.PI / 180) / half + 0.35 + 1.1 * drift;
 
     // Stand behind the direction of travel, but never inside a wall or beyond the edge.
     const px = ride.position.x - Math.sin(heading) * dist + here.right.x * side, pz = ride.position.z + Math.cos(heading) * dist + here.right.z * side;
@@ -36,7 +37,7 @@ export function createCamera(view: View, road: RoadQuery, settings: Settings): S
 
     // Look between the rider and the road ahead.
     road.toWorld(ride.s + clamp(v * 1.15, 9, 36), aheadD, 0.9, t); view.toScene(t, look);
-    const near = rider.clone().addScaledVector(new THREE.Vector3(ride.forward.x, ride.forward.y, ride.forward.z), 7); near.y += 0.75;
+    const near = rider.clone().addScaledVector(new THREE.Vector3(ride.forward.x, ride.forward.y, ride.forward.z), 7); near.y += 0.75 - 0.35 * drift;
     look.lerp(near, 0.55);
     cam.position.copy(pos); cam.up.set(0, 1, 0); cam.lookAt(look);
 

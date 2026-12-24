@@ -10,7 +10,7 @@ export const TUNING = {
   rolling: 0.012,
   /** Air drag = airFactor * area * v^2. Area by posture: smaller is faster. */
   airFactor: 0.6 / 80,
-  area: { tuck: 0.18, upright: 0.38, brake: 0.5, slide: 0.45 },
+  area: { tuck: 0.18, upright: 0.38, brake: 0.5, slide: 0.38 },
   /** Slowing from hard cornering, in g at a full 1 g turn. Grows with the square of the load. */
   cornerScrub: 0.1,
   /** Seconds to move fully between postures. */
@@ -18,7 +18,7 @@ export const TUNING = {
   brakeTime: 0.22,
 
   /** Cornering limits, g. */
-  grip: { tuck: 0.45, carve: 1.0, brake: 0.85, slide: 1.2 },
+  grip: { tuck: 0.45, carve: 1.0, brake: 0.85, slide: 2.4 },
 
   steer: {
     /** Seconds from upright to full lean: quick when slow, weighty when fast. */
@@ -44,40 +44,45 @@ export const TUNING = {
     fadeSpeed: 15,
   },
 
+  /** The drift (Space). Works like drifting a car: throw the board sideways and carry your speed round the bend. */
   slide: {
     minStart: 5,
     minKeep: 4,
     /** Seconds to throw the board sideways, and to bring it back. */
-    inTime: 0.2,
-    outTime: 0.3,
-    /** A tap still slides this long, and the board must be this far back in line before the next one.
-     *  Stops rapid tapping from being a free brake. */
+    inTime: 0.16,
+    outTime: 0.25,
+    /** A tap still drifts this long, and the board must be this far back in line before the next one. */
     minTime: 0.2,
     rearm: 0.15,
     /** Board angle: middle value, and how much steering in or out changes it. */
     angle: 0.8,
     angleSteer: 0.2,
-    /** Slowing in g at the small and large angle, times how committed the slide is. */
-    slowMin: 0.6,
-    slowMax: 0.8,
-    /** Seconds of sliding before the board starts to over-rotate. Steering in and high speed use it up faster. */
-    safeTime: 1.9,
-    steerCost: 0.25,
-    /** Above fastFrom the safe time burns up to 1 + speedCost times faster, so a flat-out entry to a hairpin
-     *  needs the air-brake first. */
-    speedCost: 1.4,
-    fastFrom: kmh(90),
-    fastTo: kmh(110),
-    /** Over-rotation, rad/s, and the angle at which it spins out. */
-    creep: 0.6,
-    spinAngle: 1.35,
-    /** How fast the safe time comes back when not sliding (1 = as fast as it is used). */
-    recover: 0.8,
-    /** No tuck for this long after a slide. */
-    tuckDelay: 0.4,
+    /** While drifting the board follows this much of the bend by itself; steering tightens or widens the line
+     *  with up to `authority` g. */
+    follow: 0.85,
+    authority: 0.9,
+    /** Holding Space and the steering key right round a bend settles near the inside line instead of cutting onto the
+     *  gravel: a push back out, up to insideHold g, growing between these distances (m) inside the centre line.
+     *  It looks insideAhead seconds ahead. */
+    insideHold: 1.8,
+    insideFrom: 0.9,
+    insideTo: 3.2,
+    insideAhead: 0.45,
+    insideSoon: 1.2,
+    /** Slowing in g: in a bend (next to nothing), and when drifting where there is no bend to drift round. */
+    slowBend: 0.05,
+    slowStraight: 0.3,
+    /** Bend load, g, at which a drift counts as fully "in the bend". */
+    bendLoad: 0.7,
+    /** Too fast even for a drift: the wheels scrub, up to this many g, instead of sending you straight off. */
+    overspeed: 0.9,
+    /** No tuck for this long after a drift. */
+    tuckDelay: 0.1,
   },
 
   wobble: {
+    /** Off for now: it got in the way of the fun. Everything below still works if this is switched back on. */
+    enabled: false,
     /** Tuck wobble starts here and reaches its full rate at fullSpeed. */
     speed: kmh(90),
     fullSpeed: kmh(115),
@@ -153,18 +158,19 @@ export const TUNING = {
     loseScrape: 2.5,
     loseSlow: 0.4,
     loseImpact: 1,
-    loseSlide: 1,
+    loseSlide: 0.3,
     /** Points for a perfect slide and a near miss, before the multiplier. */
     slide: 300,
     slideFlow: 0.5,
-    minSlide: 0.35,
+    minSlide: 0.5,
     nearMiss: 30,
     nearGap: 0.6,
     nearSpeed: kmh(70),
     nearEvery: 50,
     /** Metres before a bend where a slide starts to count. */
     zoneBefore: 60,
-    /** Tight bends reward any slide a little; faster bends only if you really needed to slow. */
+    /** Drifts pay in full at the tight radius, and nothing in bends wider than the wide one. */
     tightRadius: 60,
+    wideRadius: 190,
   },
 };

@@ -72,10 +72,10 @@ export class SoundGraph {
     this.musicDuck = kit.gain(1, tune);
     // The bed sits well under the limiter, so cues have room to rise above it.
     const layer = (name: LayerName, level: number, out: AudioNode = this.duck) => (this.layers[name] = kit.gain(level, out));
-    this.wind = new Wind(kit, layer('wind', 0.72, bed)); this.wheels = new Wheels(kit, layer('wheels', 0.72, bed));
-    this.slide = new Slide(kit, layer('slide', 0.62)); this.wobble = new Wobble(kit, layer('wobble', 0.85)); this.scrape = new Scrape(kit, layer('scrape', 0.8));
+    this.wind = new Wind(kit, layer('wind', 0.5, bed)); this.wheels = new Wheels(kit, layer('wheels', 0.2, bed));
+    this.slide = new Slide(kit, layer('slide', 0.34)); this.wobble = new Wobble(kit, layer('wobble', 0.85)); this.scrape = new Scrape(kit, layer('scrape', 0.8));
     this.hits = new Pool(kit, 10, layer('hits', 0.85, this.dip));
-    this.whooshes = new Pool(kit, 12, layer('passing', 0.75, bed)); this.clicks = new Pool(kit, 5, this.layers.wheels);
+    this.whooshes = new Pool(kit, 12, layer('passing', 0.2, bed)); this.clicks = new Pool(kit, 5, this.layers.wheels);
     this.music = new Music(kit, this.musicDuck);
     this.passing = road ? listPassing(road) : null; this.passed = this.passing && new Cursor(this.passing.at);
     this.cracks = listCracks(road?.length ?? 6100); this.cracked = new Cursor(this.cracks);
