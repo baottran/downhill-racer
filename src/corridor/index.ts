@@ -5,9 +5,9 @@ import type { EdgeType, RoadQuery, System, TerrainQuery } from '../core/types.ts
 import type { View } from '../render/pipeline.ts';
 import { quality, type Settings } from '../core/settings.ts';
 import { atmo, skyBase, worldPos } from '../render/sky.ts';
-import { groundSurface, mountainShadow, skyVisibility } from '../landscape/ground.ts';
+import { glowSide, groundSurface, mountainShadow, skyVisibility } from '../landscape/ground.ts';
 import { contactShade, setContact } from './contact.ts';
-import { scan } from '../render/surfaces.ts';
+import { scan, scanAll } from '../render/surfaces.ts';
 import { buildProps, loadProps } from './props.ts';
 import { clamp, fbm, lerp, noise3, rng, smoothstep as ss } from '../core/noise.ts';
 import { HALF_WIDTH } from '../core/road.ts';
@@ -100,17 +100,20 @@ export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuer
     const m = new THREE.MeshStandardNodeMaterial({ roughness: 1 });
     const k: N = attribute('aKind', 'vec3'); // rockiness, snow bias, gravel
     const p: N = worldPos, g2 = mx_noise_float(p.mul(2.3)).mul(0.5).add(0.5), base: N = (normalWorldGeometry as N).normalize();
-    const ground = groundSurface(base, k.x, k.y, float(0.3)), grit = scan('gravel', p.xz.div(1.9)), crust = scan('crust', p.xz.div(2.3)), bank: N = attribute('aBank', 'float');
+    const ground = groundSurface(base, k.x, k.y, float(0.3)), grit = scan('gravel', p.xz.div(1.9)), crust = scanAll('crust', base, 2.6), lumps = scanAll('crust', base, 13), bank: N = attribute('aBank', 'float');
     // Verge: scanned gravel with dirt worked into it. Ploughed banks: lumps of old snow and road dirt.
     const gravel = mix(vec3(0.050, 0.050, 0.054), vec3(0.092, 0.089, 0.086), g2).mul(grit.tone);
-    const dirty = mix(vec3(0.60, 0.67, 0.77), vec3(0.30, 0.31, 0.34), smoothstep(0.62, 0.35, crust.height).mul(0.8)).mul(crust.tone.mul(0.55).add(0.45));
+    // Crumbly where the plough threw it, smooth where the wind has packed it, with faint layers from each snowfall.
+    const crumbly = smoothstep(0.35, 0.75, mx_noise_float(p.mul(vec3(0.33, 0.8, 0.33))).mul(0.6).add(lumps.height.mul(0.5)).add(0.2)), layers = mx_noise_float(vec3(p.x.mul(0.12), p.y.mul(3.6).add(g2.mul(0.8)), p.z.mul(0.12)));
+    const bankNormal: N = base.sub(crust.bump.mul(crumbly.mul(0.55).add(0.08))).sub(lumps.bump.mul(1.0)).sub(vec3(0, 1, 0).mul(layers.mul(0.12))).normalize().toVar();
+    const dirty = mix(vec3(0.62, 0.70, 0.82), vec3(0.40, 0.43, 0.49), smoothstep(0.45, 0.15, crust.height).mul(crumbly).mul(0.6)).mul(crust.tone.mul(0.25).add(0.75)).mul(layers.mul(0.10).add(1)).mul(glowSide(base, bankNormal));
     const slush: N = bank.mul(smoothstep(0.25, 0.75, bank.mul(0.75).add(crust.height.mul(0.5)))).toVar();
     // Damp streaks running down the face.
     const damp = smoothstep(0.12, 0.45, mx_noise_float(vec3(p.x.mul(0.5), p.y.mul(0.05), p.z.mul(0.5)))).mul(ground.rock);
     const spot: N = attribute('aRoofed', 'vec3'), roofed: N = spot.x;
     m.colorNode = mix(mix(ground.color.mul(float(1).sub(damp.mul(0.45))), dirty, slush), gravel, k.z).mul(roofed.mul(-0.6).add(1)).mul(contactShade);
     const flat = (s: N, by: number): N => base.sub(vec3(s.slope.x, 0, s.slope.y).mul(by)).normalize();
-    m.normalNode = (cameraViewMatrix as N).mul(vec4((mix(mix(ground.normal, flat(crust, 0.9), slush), flat(grit, 0.8), k.z) as N), 0)).xyz.normalize();
+    m.normalNode = (cameraViewMatrix as N).mul(vec4((mix(mix(ground.normal, bankNormal, slush), flat(grit, 0.8), k.z) as N), 0)).xyz.normalize();
     // Lamp pools climb the wall beside each gallery lamp, and snow at the foot of a face throws cold light back up it.
     const q = fract(spot.y.add(0.5)).sub(0.5).mul(LAMP_EVERY / 4.5), poolLight = q.mul(q).negate().exp().mul(0.6).add(0.4);
     const bounce = base.y.oneMinus().clamp().mul(spot.z).mul(roofed.oneMinus()).mul(ground.cover.oneMinus()).mul(0.32);

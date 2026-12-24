@@ -1,8 +1,8 @@
 // Ground colour shared by far terrain and the roadside, so the two never show a seam.
 // Snow, hollows and sky shadow come from the baked terrain maps, looked up by world position, so both meshes read the same values.
 import * as THREE from 'three/webgpu';
-import { Fn, float, fwidth, mix, smoothstep, texture, uniform, vec2, vec3, vec4 } from 'three/tsl';
-import { worldPos } from '../render/sky.ts';
+import { Fn, float, fract, fwidth, mix, smoothstep, step, texture, uniform, vec2, vec3, vec4 } from 'three/tsl';
+import { atmo, worldPos } from '../render/sky.ts';
 import { scan, scanAll } from '../render/surfaces.ts';
 import { H_BASE, H_STEP, type TerrainLevel } from './terrain.ts';
 import { detailTexture } from './detail.ts';
@@ -58,6 +58,13 @@ const rockDetail: N = Fn(([n, size]: [N, N]) => {
   const bump = vec3(0, g(x).y, g(x).x).mul(w.x).add(vec3(g(y).x, 0, g(y).y).mul(w.y)).add(vec3(g(z).x, g(z).y, 0).mul(w.z));
   return vec4(bump, x.z.mul(w.x).add(y.z.mul(w.y)).add(z.z.mul(w.z)));
 });
+/** Dusk light comes mostly from the glowing side of the sky, which one overall sky colour misses. Slopes facing it are brighter and warmer, slopes
+ *  facing away bluer. Works from how far the detailed normal leans off the smooth one, so it adds relief without changing the overall light. */
+export function glowSide(base: N, detailed: N): N {
+  const lean: N = detailed.sub(base).dot(atmo.glowDir as N).clamp(-0.6, 0.6);
+  return vec3(1).add(vec3(1.15, 0.95, 0.70).mul(lean));
+}
+
 /** What the ground looks like at a point: colour and world-space normal. Shared by terrain, roadside and loose rocks, so they never show a seam.
  *  `far` leaves out the close-up scans, which have blurred to their average beyond a kilometre or so.
  *  `base` is the smooth normal. rockiness 0-1 pushes toward bare rock; snow -1 to 1 pushes away from or toward snow; 1 always covers. */
@@ -82,11 +89,16 @@ export function groundSurface(base: N, rockiness: N, snow: N, relief: N = float(
     .sub(line).add(snow.max(0).mul(2.2)).add(snow.min(0)).sub(smoothstep(0.84, 0.58, up).mul(1.0)).toVar();
   const edge = fwidth(depth).mul(0.8).max(0.05), cover: N = smoothstep(edge.negate(), edge, depth.sub(0.02)).toVar();
   // Wind-shaped snow, seen from above: ripples a hand high and long soft drifts.
-  const drift = far ? plain : scanAll('snow', n, 3.1), swell = scan('snow', p.zx.div(23)), thin = smoothstep(0.5, 0.05, depth).mul(cover);
-  const white = vec3(0.64, 0.73, 0.86).mul(patch.mul(0.12).add(0.92)).mul(drift.height.mul(0.16).add(0.92)).mul(thin.mul(-0.22).add(1));
-  const snowy = n.sub(drift.bump.mul(0.75)).sub(vec3(swell.slope.y, 0, swell.slope.x).mul(0.45)).sub(bumpy.mul(0.18)).normalize();
+  // Wind has combed it: low ridges a couple of metres apart run across the slope, broken up by broad soft drifts.
+  const wind = vec2(p.x.mul(0.8).add(p.z.mul(0.6)), p.z.mul(0.8).sub(p.x.mul(0.6))), comb = scan('snow', wind.add(vec2(patch, crumb).mul(1.5)).div(vec2(4.2, 15)));
+  const drift = far ? plain : scanAll('snow', n, 2.3), swell = scan('snow', p.zx.div(41)), thin = smoothstep(0.5, 0.05, depth).mul(cover);
+  const white = vec3(0.64, 0.73, 0.86).mul(patch.mul(0.12).add(0.92)).mul(drift.height.mul(0.22).add(0.89)).mul(comb.height.mul(0.30).add(0.85)).mul(mix(vec3(0.86, 0.93, 1.04), vec3(1.06, 1.02, 0.97), swell.height)).mul(thin.mul(-0.22).add(1));
+  const snowy = n.sub(drift.bump.mul(0.75)).sub(vec3(comb.slope.x.mul(0.8).sub(comb.slope.y.mul(0.2)), 0, comb.slope.x.mul(0.6).add(comb.slope.y.mul(0.25))).mul(1.1)).sub(vec3(swell.slope.y, 0, swell.slope.x).mul(0.8)).sub(bumpy.mul(0.18)).normalize();
+  // Dry crystals catch the light here and there, close to the camera only.
+  const cell = p.xz.mul(26), id = cell.floor(), seed = fract(id.dot(vec2(12.9898, 78.233)).sin().mul(43758.5453)), glint = step(0.985, seed).mul(smoothstep(0.35, 0.1, cell.fract().sub(0.5).length())).mul(smoothstep(0.5, 0.15, fwidth(cell.x).add(fwidth(cell.y))));
+  const lit: N = far ? white : white.mul(glowSide(n, snowy)).mul(glint.mul(1.6).add(1));
   const shore = smoothstep(1.0, 4.0, p.y.add(crumb.mul(2))); // wet, dark band at the waterline
-  return { color: mix(bare, white, cover).mul(shore.mul(0.7).add(0.3)).mul(skyVisibility.mul(0.2).add(0.8)), normal: (mix(rough, snowy, cover) as N).normalize(), cover, rock: steep.max(rockiness).mul(cover.oneMinus()) };
+  return { color: mix(bare, lit, cover).mul(shore.mul(0.7).add(0.3)).mul(skyVisibility.mul(0.2).add(0.8)), normal: (mix(rough, snowy, cover) as N).normalize(), cover, rock: steep.max(rockiness).mul(cover.oneMinus()) };
 }
 
 /** Heights for shaders, metres, as a filterable half-float texture of one level. */

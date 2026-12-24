@@ -1,6 +1,6 @@
 // Renderer, effect order and exposure. Only the main session adds or reorders passes.
 import * as THREE from 'three/webgpu';
-import { pass, mrt, output, normalView, velocity, vec2, vec3, vec4, float, uv, uniform, Fn, Loop, int, mix, screenCoordinate, fract, floor, atan, step, sin, dot, smoothstep,
+import { textureSize, pass, mrt, output, normalView, velocity, vec2, vec3, vec4, float, uv, uniform, Fn, Loop, int, mix, screenCoordinate, fract, floor, atan, step, sin, dot, smoothstep,
   renderOutput, convertToTexture, packNormalToRGB, unpackRGBToNormal, sample, fog, normalWorldGeometry } from 'three/tsl';
 import { taau } from 'three/addons/tsl/display/TAAUNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
@@ -64,13 +64,31 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
   let node: N = color;
   if (fx.has('ao')) {
     const normals = sample((u: N) => unpackRGBToNormal(scenePass.getTextureNode('normal').sample(u)));
-    const a: N = ao(depth, normals, camera); a.radius.value = 0.9; a.samples.value = 8; // the frame-to-frame blend smooths out the rest
+    const a: N = ao(depth, normals, camera); a.radius.value = 0.9; a.samples.value = 12;
    
     settings.watch((v) => { a.resolutionScale = quality(v).shade; });
     // Firmer than physical in the gaps: it is what seats stones, grass and posts on the ground.
-    node = vec4(color.rgb.mul((a.getTextureNode().sample(uv()).r as N).pow(1.5)), 1);
+    // Each point is shaded from few samples, in a pattern that repeats every 5 points. Averaging over that pattern removes the grain;
+    // the frame blend alone cannot, because the rider never holds still. Points at another depth are left out, so shade stays inside outlines.
+    const shade: N = Fn(() => {
+      const u = uv(), t: N = a.getTextureNode(), step5 = vec2(1.67).div(vec2(textureSize(t, int(0)) as N)), d0: N = (depth.sample(u).r as N).add(1e-6).toVar(), sum: N = vec2(0).toVar();
+      for (const [x, y] of [[0, 0], [-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]) {
+        const at = u.add(step5.mul(vec2(x, y))), w = (depth.sample(at).r as N).add(1e-6).div(d0).sub(1).abs().mul(-18).exp();
+        sum.addAssign(vec2(t.sample(at).r.mul(w), w));
+      }
+      return sum.x.div(sum.y.max(1e-4));
+    })();
+    // Less on the rider, who is always in the middle of the picture and never holds still.
+    node = vec4(color.rgb.mul(mix(shade.pow(1.5), float(1), (vel.sample(uv()).z as N).clamp().mul(0.5))), 1);
   }
-  if (fx.has('taau')) node = taau(convertToTexture(node) as N, depth, vel, camera);
+  if (fx.has('taau')) {
+    // Must be the same size as the depth it is matched with. Left alone it is full size, which doubles pixels: a soft picture with dots along edges.
+    const small: N = convertToTexture(node); if (small.isRTTNode) settings.watch((v) => small.setResolutionScale(v.resolution));
+    const blend: N = taau(small, depth, vel, camera);
+    // Depths here are shares of the 14 km view, so the defaults call anything within 7 m the same surface, and the board smears into the road.
+    blend.depthThreshold = 0.06 / camera.far; blend.edgeDepthDiff = 0.4 / camera.far; blend.currentFrameWeight = 0.07;
+    node = blend;
+  }
   if (fx.has('blur')) {
     const src: N = convertToTexture(node);
     node = Fn(() => {
