@@ -128,8 +128,8 @@ export interface InputState {
 export interface RideSim {
   readonly state: RideState;
   step(dt: number, input: InputState, emit: (e: GameEvent) => void): void;
-  /** Put the rider at s, already rolling at `speed` (0 means a push-off start). */
-  reset(s: number, speed: number): void;
+  /** Put the rider at s, already rolling at `speed` (0 means a push-off start). A 'respawn' keeps time and score. */
+  reset(s: number, speed: number, reason?: ResetReason): void;
 }
 
 export type ResetReason = 'start' | 'restart' | 'teleport' | 'respawn';

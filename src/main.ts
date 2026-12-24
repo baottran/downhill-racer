@@ -6,7 +6,7 @@ import { Replay } from './core/replay.ts';
 import { blendState, copyState, createRideState } from './core/ride-state.ts';
 import type { FrameInfo, InputState, ResetReason, RideState, System } from './core/types.ts';
 import { createView } from './render/pipeline.ts';
-import { createRideSim } from './ride/sim.ts';
+import { createRideSim, respawnPoint } from './ride/sim.ts';
 import { autopilot } from './ride/autopilot.ts';
 import { createRider } from './rider/index.ts';
 import { placeholderTerrain } from './landscape/terrain.ts';
@@ -39,7 +39,7 @@ async function start() {
   const useAuto = q.get('auto') === '1' || shot > 0;
 
   function jump(s: number, v: number, reason: ResetReason) {
-    sim.reset(s, v); copyState(sim.state, prev); copyState(sim.state, draw); hold = 0; replayT = 0; queue.drain();
+    sim.reset(s, v, reason); copyState(sim.state, prev); copyState(sim.state, draw); hold = 0; replayT = 0; queue.drain();
     for (const y of systems) y.reset?.(reason, draw);
     ui.message('');
   }
@@ -63,7 +63,7 @@ async function start() {
           copyState(sim.state, prev);
           sim.step(STEP, useAuto ? autopilot(sim.state, road, auto) : input.poll(), (e) => queue.push(e, sim.state.time));
           hold -= STEP;
-          if (sim.state.mode === 'crashed' && sim.state.speed === 0 && sim.state.crashTime > 1.2) jump(sim.state.s, 14, 'respawn');
+          if (sim.state.mode === 'crashed' && sim.state.speed === 0 && sim.state.crashTime > 1.2) { const at = respawnPoint(road, sim.state.s); jump(at.s, at.speed, 'respawn'); queue.push({ type: 'respawn' }, sim.state.time); }
         }
         blendState(prev, sim.state, hold / STEP, draw, road); events = [...events, ...queue.drain()];
         if (sim.state.mode === 'finished') ui.message(`Finished in ${Math.floor(sim.state.time / 60)}:${String(Math.floor(sim.state.time % 60)).padStart(2, '0')}. R to ride again`);

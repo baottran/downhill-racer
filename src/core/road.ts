@@ -9,7 +9,7 @@ const T = (turn: number, radius: number): Piece => ({ turn, radius });
 interface SectionDef { id: Section['id']; name: string; kmh: number; grade: number; pieces: Piece[] }
 
 const DESIGN: SectionDef[] = [
-  { id: 'summit', name: 'Summit', kmh: 55, grade: 0.085, pieces: [
+  { id: 'summit', name: 'Summit', kmh: 75, grade: 0.085, pieces: [
     S(90), T(25, 120), S(60), T(-45, 110), S(50), T(50, 90), S(40), T(-40, 100), S(90), T(20, 150), S(131)] },
   { id: 'sweepers', name: 'Open sweepers', kmh: 90, grade: 0.09, pieces: [
     T(-60, 140), S(110), T(70, 120), S(120), T(-50, 180), S(160), T(55, 130), S(90), T(-45, 110), S(258)] },
