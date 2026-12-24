@@ -1,8 +1,9 @@
 // Ground colour shared by far terrain and the roadside, so the two never show a seam.
 // Snow, hollows and sky shadow come from the baked terrain maps, looked up by world position, so both meshes read the same values.
 import * as THREE from 'three/webgpu';
-import { Fn, float, fwidth, mix, normalWorld, smoothstep, texture, uniform, vec2, vec3, vec4 } from 'three/tsl';
+import { Fn, float, fwidth, mix, smoothstep, texture, uniform, vec2, vec3, vec4 } from 'three/tsl';
 import { worldPos } from '../render/sky.ts';
+import { scan, scanAll } from '../render/surfaces.ts';
 import { H_BASE, H_STEP, type TerrainLevel } from './terrain.ts';
 import { detailTexture } from './detail.ts';
 type N = any;
@@ -57,37 +58,36 @@ const rockDetail: N = Fn(([n, size]: [N, N]) => {
   const bump = vec3(0, g(x).y, g(x).x).mul(w.x).add(vec3(g(y).x, 0, g(y).y).mul(w.y)).add(vec3(g(z).x, g(z).y, 0).mul(w.z));
   return vec4(bump, x.z.mul(w.x).add(y.z.mul(w.y)).add(z.z.mul(w.z)));
 });
-/** Ground normal with rock relief, for the far terrain. */
-export const reliefNormal: N = Fn(() => {
-  const n: N = bakedNormal.toVar(), steep = smoothstep(0.93, 0.7, n.y).mul(0.75).add(0.25);
-  const b = rockDetail(n, float(83)).xyz.mul(0.8).add(rockDetail(n, float(17)).xyz.mul(0.5)).mul(steep);
-  return n.sub(b).normalize();
-})();
-
-/** rockiness 0-1 pushes toward bare rock; snow -1 to 1 pushes away from or toward snow; 1 always covers. */
-export const groundColor: N = Fn(([rockiness, snow]: [N, N]) => {
-  const p: N = worldPos, up: N = (normalWorld as N).y, n: N = (normalWorld as N);
-  const big = rockDetail(n, float(83)).w, fine = rockDetail(n, float(17)).w;
-  const blotch = tile.sample(p.xz.mul(1 / 610)).w, patch = tile.sample(p.xz.mul(1 / 97)).w, crumb = tile.sample(p.xz.mul(1 / 13)).w;
-  // Rock: cold grey, darker in cracks, with long pale and dark beds.
+/** What the ground looks like at a point: colour and world-space normal. Shared by terrain, roadside and loose rocks, so they never show a seam.
+ *  `far` leaves out the close-up scans, which have blurred to their average beyond a kilometre or so.
+ *  `base` is the smooth normal. rockiness 0-1 pushes toward bare rock; snow -1 to 1 pushes away from or toward snow; 1 always covers. */
+export function groundSurface(base: N, rockiness: N, snow: N, relief: N = float(1), far = false): { color: N; normal: N; cover: N; rock: N } {
+  const p: N = worldPos, n: N = base;
+  const big: N = rockDetail(n, float(83)).toVar(), mid = scanAll('rock', n, 34), plain = { tone: float(1), height: float(0.5), bump: vec3(0) } as { tone: N; height: N; bump: N }, near = far ? plain : scanAll('rock', n, 5.2), dark = far ? plain : scanAll('dark', n, 3.4);
+  const steepness = smoothstep(0.93, 0.7, n.y).mul(0.75).add(0.25), bumpy: N = (near.bump as N).mul(0.85).add(mid.bump.mul(0.9)).add(big.xyz.mul(0.8).mul(relief)).mul(steepness.max(rockiness)).toVar();
+  const rough: N = (n as N).sub(bumpy).normalize().toVar(), up: N = rough.y;
+  const blotch = tile.sample(p.xz.mul(1 / 610)).w.toVar(), patch = tile.sample(p.xz.mul(1 / 97)).w.toVar(), crumb = tile.sample(p.xz.mul(1 / 13)).w.toVar();
+  // Rock: cold grey, with long pale and dark beds. The scan brings the cracks, facets and lichen.
   const beds = tile.sample(vec2(p.x.add(p.z).mul(1 / 2300), p.y.add(blotch.mul(50)).mul(1 / 260))).z;
-  const grit = rockDetail(n, float(4.3)).w;
-  const rock = mix(vec3(0.058, 0.063, 0.077), vec3(0.185, 0.192, 0.210), big.mul(0.6).add(beds.mul(0.4)).sub(0.30).mul(2.3).clamp()).mul(fine.mul(1.3).add(0.40)).mul(grit.mul(0.9).add(0.55));
-  const heath = mix(vec3(0.022, 0.025, 0.020), vec3(0.072, 0.056, 0.034), patch.mul(0.7).add(crumb.mul(0.3))).mul(fine.mul(0.7).add(0.65));
-  const stones = mix(vec3(0.045, 0.047, 0.052), vec3(0.10, 0.10, 0.105), fine); // scree
-  const steep = smoothstep(0.86, 0.68, up.add(patch.sub(0.5).mul(0.12)));
+  const wet = smoothstep(0.50, 0.66, tile.sample(vec2(p.x.add(p.z).mul(1 / 31), p.y.mul(1 / 90))).w), scans: N = mix(near.tone, dark.tone.mul(0.62), wet.mul(0.8));
+  const rock = mix(vec3(0.058, 0.063, 0.077), vec3(0.185, 0.192, 0.210), big.w.mul(0.6).add(beds.mul(0.4)).sub(0.30).mul(2.3).clamp()).mul(scans).mul(mid.height.mul(0.9).add(0.55));
+  const heath = mix(vec3(0.022, 0.025, 0.020), vec3(0.072, 0.056, 0.034), patch.mul(0.7).add(crumb.mul(0.3))).mul(near.height.mul(0.9).add(0.55));
+  const stones = mix(vec3(0.045, 0.047, 0.052), vec3(0.10, 0.10, 0.105), mid.height).mul(near.tone); // scree
+  const steep = smoothstep(0.86, 0.68, n.y.mul(0.5).add(up.mul(0.5)).add(patch.sub(0.5).mul(0.12)));
   const low = mix(heath, stones, smoothstep(0.93, 0.80, up).mul(0.8).max(smoothstep(420, 760, p.y.add(blotch.sub(0.5).mul(300)))));
   const bare = mix(low, rock, steep.max(rockiness));
-  // Snow: lies in hollows and gullies, thins out on ribs and steep faces, reaches further down in the high country.
+  // Snow: lies in hollows and gullies, thins out on ribs and steep faces, reaches further down in the high country. It fills the low parts of the rock first.
   const line = mix(float(0.40), float(0.0), smoothstep(20, 480, p.y)).sub(smoothstep(500, 1200, p.y).mul(0.26));
-  const cover = bakedHollow.sub(0.5).mul(2.1).add(blotch.sub(0.5).mul(1.1)).add(patch.sub(0.5).mul(0.95)).add(crumb.sub(0.5).mul(0.35)).sub(fine.sub(0.5).mul(0.45)).sub(big.sub(0.5).mul(0.5))
-    .sub(line).add(snow.max(0).mul(2.2)).add(snow.min(0)).sub(smoothstep(0.84, 0.58, up).mul(1.0));
-  const white = vec3(0.64, 0.73, 0.86).mul(patch.mul(0.12).add(0.92));
-  const edge = fwidth(cover).mul(0.8).max(0.04); // crisp up close, an honest average far away: no sparkle
-  const dry = mix(bare, white, smoothstep(edge.negate(), edge, cover.sub(0.02)));
+  const depth: N = bakedHollow.sub(0.5).mul(2.1).add(blotch.sub(0.5).mul(1.1)).add(patch.sub(0.5).mul(0.95)).add(crumb.sub(0.5).mul(0.35)).sub(near.height.sub(0.5).mul(0.42)).sub(mid.height.sub(0.5).mul(0.35)).sub(big.w.sub(0.5).mul(0.5))
+    .sub(line).add(snow.max(0).mul(2.2)).add(snow.min(0)).sub(smoothstep(0.84, 0.58, up).mul(1.0)).toVar();
+  const edge = fwidth(depth).mul(0.8).max(0.05), cover: N = smoothstep(edge.negate(), edge, depth.sub(0.02)).toVar();
+  // Wind-shaped snow, seen from above: ripples a hand high and long soft drifts.
+  const drift = far ? plain : scanAll('snow', n, 3.1), swell = scan('snow', p.zx.div(23)), thin = smoothstep(0.5, 0.05, depth).mul(cover);
+  const white = vec3(0.64, 0.73, 0.86).mul(patch.mul(0.12).add(0.92)).mul(drift.height.mul(0.16).add(0.92)).mul(thin.mul(-0.22).add(1));
+  const snowy = n.sub(drift.bump.mul(0.75)).sub(vec3(swell.slope.y, 0, swell.slope.x).mul(0.45)).sub(bumpy.mul(0.18)).normalize();
   const shore = smoothstep(1.0, 4.0, p.y.add(crumb.mul(2))); // wet, dark band at the waterline
-  return dry.mul(shore.mul(0.7).add(0.3)).mul(skyVisibility.mul(0.2).add(0.8));
-});
+  return { color: mix(bare, white, cover).mul(shore.mul(0.7).add(0.3)).mul(skyVisibility.mul(0.2).add(0.8)), normal: (mix(rough, snowy, cover) as N).normalize(), cover, rock: steep.max(rockiness).mul(cover.oneMinus()) };
+}
 
 /** Heights for shaders, metres, as a filterable half-float texture of one level. */
 export function heightTexture(l: TerrainLevel): THREE.DataTexture {

@@ -1,6 +1,6 @@
 // Everything written on the screen: riding display, title, pause, settings and results.
 import type { FrameInfo, RoadQuery, System } from '../core/types.ts';
-import { COMFORT, DEFAULTS, type Settings, type SettingsValues } from '../core/settings.ts';
+import { COMFORT, DEFAULTS, QUALITY, quality, type Settings, type SettingsValues } from '../core/settings.ts';
 import { clock, gap, type Best, type RunResult, type Verdict } from '../core/run-log.ts';
 import type { MenuInput } from '../core/input.ts';
 import './style.css';
@@ -22,7 +22,7 @@ const PAD = 'Controller: right trigger tucks, left trigger brakes, A drifts.';
 const SLIDERS: [keyof SettingsValues, string, string, number, number][] = [
   ['blur', 'Speed blur and streaks', 'Motion', 0, 1.3], ['shake', 'Camera shake', 'Motion', 0, 1.5], ['roll', 'Camera lean', 'Motion', 0, 1.5], ['fov', 'View widening', 'Motion', 0, 1.3],
   ['master', 'Overall', 'Sound', 0, 1], ['effects', 'Wind and board', 'Sound', 0, 1], ['music', 'Music', 'Sound', 0, 1],
-  ['resolution', 'Sharpness (lower runs faster)', 'Picture', 0.5, 1],
+  ['quality', 'Graphics quality', 'Picture', 0, 2], ['resolution', 'Sharpness (lower runs faster)', 'Picture', 0.5, 1],
 ];
 /** Shown until the road has been finished once. Metres along the road. */
 const HINTS: [number, number, string][] = [
@@ -59,14 +59,14 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
   for (const [key, label, part, lo, hi] of SLIDERS) {
     if (part !== group) { const h = document.createElement('h3'); h.textContent = group = part; $('.sliders').appendChild(h); }
     const row = document.createElement('label'), name = document.createElement('span'), input = document.createElement('input'), out = document.createElement('output');
-    name.textContent = label; Object.assign(input, { type: 'range', min: String(lo), max: String(hi), step: '0.05' });
-    input.addEventListener('input', () => settings.set({ [key]: Number(input.value) }));
+    name.textContent = label; Object.assign(input, { type: 'range', min: String(lo), max: String(hi), step: key === 'quality' ? '1' : '0.05' });
+    input.addEventListener('input', () => { const n = Number(input.value); settings.set(key === 'quality' ? { quality: n, resolution: QUALITY[n].resolution } : { [key]: n }); });
     row.append(name, input, out); $('.sliders').appendChild(row); sliders.set(key, input);
   }
   const race = document.createElement('label'), tick = document.createElement('input'); race.className = 'tick'; tick.type = 'checkbox'; race.append('Race the ghost of your best run', tick);
   { const h = document.createElement('h3'); h.textContent = 'Racing'; $('.sliders').append(h, race); }
   tick.addEventListener('change', () => settings.set({ ghost: +tick.checked }));
-  const unwatch = settings.watch((v) => { tick.checked = v.ghost > 0; for (const [k, i] of sliders) { i.value = String(v[k]); (i.nextElementSibling as HTMLOutputElement).value = `${Math.round(v[k] * 100)}%`; } });
+  const unwatch = settings.watch((v) => { tick.checked = v.ghost > 0; for (const [k, i] of sliders) { i.value = String(v[k]); (i.nextElementSibling as HTMLOutputElement).value = k === 'quality' ? quality(v).name : `${Math.round(v[k] * 100)}%`; } });
   const MOTION = ['blur', 'shake', 'roll', 'fov'] as const, motion = (v: Partial<SettingsValues>) => settings.set(Object.fromEntries(MOTION.map((k) => [k, v[k] ?? DEFAULTS[k]])));
 
   // ---- Menus ----

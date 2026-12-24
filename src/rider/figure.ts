@@ -1,6 +1,7 @@
 // The suited figure: jacket, trousers, helmet, gloves and shoes, generated in the rest pose and skinned to the rig.
 import * as THREE from 'three/webgpu';
-import { attribute, positionGeometry, mx_noise_float, float, vec3 } from 'three/tsl';
+import { attribute, float, mix, mx_noise_float, normalGeometry, normalViewGeometry as normalView, positionGeometry, positionView, smoothstep as ramp, vec3 } from 'three/tsl';
+import { scanAll } from '../render/surfaces.ts';
 import { clamp, noise3, smoothstep } from '../core/noise.ts';
 import { keepSharp } from '../render/pipeline.ts';
 import { curve, ellipsoid, limb, roundBox, smax, smin, surface, type Box, type Sdf } from './sdf.ts';
@@ -251,11 +252,23 @@ export function buildFigure(j: Joints = defaultJoints()): THREE.BufferGeometry {
   g.setIndex(index); return g;
 }
 
+/** View-space normal of a surface raised by `h` metres, worked out from neighbouring pixels. */
+function raised(h: N): N {
+  const n: N = normalView, x: N = (positionView as N).dFdx(), y: N = (positionView as N).dFdy(), a: N = y.cross(n), b: N = n.cross(x), det: N = x.dot(a);
+  return det.abs().mul(n).sub(a.mul(h.dFdx()).add(b.mul(h.dFdy())).mul(det.sign())).normalize();
+}
+
 /** One material for everything painted per vertex: colour and roughness come with the mesh. */
 export function paintedMaterial(): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial(), paint: N = attribute('paint', 'vec3'), rough: N = attribute('rough', 'float');
   // Broad, soft wear so large areas are not one flat colour. Locked to the cloth, too coarse to shimmer.
   const wear: N = mx_noise_float((positionGeometry as N).mul(vec3(14, 9, 14)));
-  m.colorNode = paint.mul((float(1) as N).add(wear.mul(0.09).mul(rough)));
+  // Cloth: a scanned weave, and folds that hang down the body. Hard parts (helmet, board, wheels) are smoother and get neither.
+  const p: N = positionGeometry, cloth: N = ramp(0.72, 0.84, rough), weave = scanAll('cloth', (normalGeometry as N).normalize(), 0.16, p);
+  const warp = mx_noise_float(p.mul(vec3(7, 5, 7))), fold: N = mx_noise_float(p.mul(vec3(9, 5.5, 9)).add(warp.mul(0.6))).abs().oneMinus(), crease: N = mx_noise_float(p.mul(vec3(19, 13, 19)).add(warp.mul(0.5))).abs().oneMinus();
+  const depth: N = fold.mul(fold).mul(0.012).add(crease.mul(crease).mul(0.003)).mul(cloth);
+  m.normalNode = raised(depth);
+  const pit = fold.mul(0.16).add(0.87); // folds hold a little shadow
+  m.colorNode = paint.mul((float(1) as N).add(wear.mul(0.09).mul(rough))).mul(mix(vec3(1), weave.tone.mul(0.7).add(0.3).mul(pit), cloth));
   m.roughnessNode = rough; m.mrtNode = keepSharp; return m;
 }

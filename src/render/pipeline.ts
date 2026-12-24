@@ -7,7 +7,7 @@ import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { atmo, hazeAmount, hazeColor, setAtmosphere, skyFull } from './sky.ts';
 import { atmosphere } from '../core/atmosphere.ts';
-import type { Settings } from '../core/settings.ts';
+import { quality, type Settings } from '../core/settings.ts';
 import type { RideState } from '../core/types.ts';
 
 type N = any;
@@ -49,6 +49,7 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
   sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
   Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 1, far: 80 });
   scene.add(sun, sun.target);
+  settings.watch((v) => { const n = quality(v).shadow; sun.shadow.mapSize.set(n, n); });
 
   const fx = new Set((opts.fx ?? 'ao,taau,blur,bloom').split(','));
   const scenePass: N = pass(scene, camera);
@@ -63,8 +64,11 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
   let node: N = color;
   if (fx.has('ao')) {
     const normals = sample((u: N) => unpackRGBToNormal(scenePass.getTextureNode('normal').sample(u)));
-    const a: N = ao(depth, normals, camera); a.resolutionScale = 0.5; a.radius.value = 0.7;
-    node = vec4(color.rgb.mul(a.getTextureNode().sample(uv()).r), 1);
+    const a: N = ao(depth, normals, camera); a.radius.value = 0.9; a.samples.value = 8; // the frame-to-frame blend smooths out the rest
+   
+    settings.watch((v) => { a.resolutionScale = quality(v).shade; });
+    // Firmer than physical in the gaps: it is what seats stones, grass and posts on the ground.
+    node = vec4(color.rgb.mul((a.getTextureNode().sample(uv()).r as N).pow(1.5)), 1);
   }
   if (fx.has('taau')) node = taau(convertToTexture(node) as N, depth, vel, camera);
   if (fx.has('blur')) {
@@ -118,6 +122,7 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
   const graded = mix(vec3(grey), curve, (surge as N).mul(0.13).add(1.22)).add(vec3(-0.006, 0.0, 0.012).mul(float(1).sub(grey)));
   pipeline.outputNode = vec4(graded.clamp(0, 1).add(grain), 1); // dither last
 
+  let size: [number, number] | null = null, widest = 0;
   const origin = atmo.origin.value;
   const view: View = {
     renderer, scene, world, camera,
@@ -144,7 +149,8 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
       edge.value = 0.18 + 0.30 * pace + 0.14 * ride.rush;
     },
     resize(w, h) {
-      renderer.setPixelRatio(Math.min(devicePixelRatio, 2560 / Math.max(w, 1)));
+      size = [w, h]; widest = quality(settings.values).width;
+      renderer.setPixelRatio(Math.min(devicePixelRatio, widest / Math.max(w, 1)));
       renderer.setSize(w, h); camera.aspect = w / h; aspect.value = w / h; camera.updateProjectionMatrix();
     },
     render(dt) {
@@ -153,5 +159,6 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
       pipeline.render();
     },
   };
+  settings.watch((v) => { if (size && quality(v).width !== widest) view.resize(...size); });
   return view;
 }

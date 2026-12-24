@@ -146,6 +146,13 @@ Not yet tested: Safari, a visible window, long runs with heat.
 CPU under 6 ms, under 300 draw calls, about 25 materials all warmed behind the loading
 screen, download under 25 MB, playable within 8 s, no frame over 33 ms after the start.
 
+## Realism pass (2026-12-24)
+
+Scanned rock, snow, gravel, asphalt and cloth are on the whole road (`src/render/surfaces.ts`, `groundSurface` in
+`src/landscape/ground.ts`). Cliff pieces, boulders, stones, grass and stalks stand only between 2080 m and 2720 m
+(`DRESSED` in `src/corridor/props.ts`) until the user approves the look; then widen that range and re-measure.
+Graphics quality: Low, Medium, High (`QUALITY` in `src/core/settings.ts`). Sources: `ASSETS.md`.
+
 ## Build phases and subagents
 
 **Status, 2026-12-24:** phases 0A and 0B are done and merged; the 10-second stretch is started. Next: Gate 1, the user

@@ -13,6 +13,7 @@ import { createRideSim, respawnPoint } from './ride/sim.ts';
 import { autopilot } from './ride/autopilot.ts';
 import { createRider } from './rider/index.ts';
 import { createGhost } from './rider/ghost.ts';
+import { loadSurfaces } from './render/surfaces.ts';
 import { loadTerrain } from './landscape/terrain.ts';
 import { createLandscape } from './landscape/index.ts';
 import { createCorridor } from './corridor/index.ts';
@@ -35,7 +36,7 @@ const DEMO = 2215;
 async function start() {
   const app = document.getElementById('app')!, road = createRoad(), settings = new Settings(), input = new Input(), queue = new EventQueue();
   const view = await createView(app, settings, { webgl: q.get('gl') === '1', fx: q.get('fx') ?? undefined });
-  const terrain = await loadTerrain(road), sim = createRideSim(road), log = new RunLog(), records = new Records('fjord');
+  const [terrain] = await Promise.all([loadTerrain(road), loadSurfaces()]), sim = createRideSim(road), log = new RunLog(), records = new Records('fjord');
   const ui = createUi(app, road, settings, {
     start: () => { show('ride'); jump(startS, startV, 'start'); }, resume: () => show('ride'), restart: () => { show('ride'); jump(startS, startV, 'restart'); },
     title: () => { show('title'); jump(DEMO, 30, 'teleport'); }, settings: () => { from = screen; show('settings'); }, back: () => show(from),
@@ -46,7 +47,7 @@ async function start() {
   let rival: Ghost | null = null;
   settings.watch((v) => ghost.show(v.ghost > 0));
   // The camera goes first: it also keeps the world centred on the rider.
-  const systems: System[] = [createCamera(view, road, settings), createLandscape(view, road, terrain), createCorridor(view, road, terrain), rider, ghost, createSpindrift(view, settings), createTrails(view), createAudio(settings, road), ui];
+  const systems: System[] = [createCamera(view, road, settings), createLandscape(view, road, terrain), createCorridor(view, road, terrain, settings), rider, ghost, createSpindrift(view, settings), createTrails(view), createAudio(settings, road), ui];
   for (const s of systems) await s.init?.();
   if (q.get('hud') === '0') app.classList.add('clean');
 

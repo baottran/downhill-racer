@@ -2,9 +2,17 @@ export interface SettingsValues {
   blur: number; shake: number; roll: number; fov: number; // 0-1.5, 1 = as designed
   master: number; effects: number; music: number;         // 0-1
   resolution: number;                                     // scene scale, 0.5-1
+  quality: number;                                        // 0 low, 1 medium, 2 high
   ghost: number;                                          // 1 = race your best run
 }
-export const DEFAULTS: SettingsValues = { blur: 1, shake: 1, roll: 1, fov: 1, master: 0.8, effects: 1, music: 0.6, resolution: 0.7, ghost: 1 };
+export const DEFAULTS: SettingsValues = { blur: 1, shake: 1, roll: 1, fov: 1, master: 0.8, effects: 1, music: 0.6, resolution: 0.7, quality: 1, ghost: 1 };
+/** What each graphics level means. Picking one also sets the sharpness slider, which can then be moved on its own. width: most pixels drawn across. */
+export const QUALITY = [
+  { name: 'Low', resolution: 0.55, shade: 0.35, shadow: 512, plants: 0.35, width: 1920 },
+  { name: 'Medium', resolution: 0.7, shade: 0.5, shadow: 1024, plants: 1, width: 2560 },
+  { name: 'High', resolution: 0.8, shade: 0.6, shadow: 2048, plants: 1, width: 2560 },
+] as const;
+export const quality = (v: SettingsValues) => QUALITY[Math.max(0, Math.min(2, Math.round(v.quality)))] ?? QUALITY[1];
 export const COMFORT: Partial<SettingsValues> = { blur: 0.35, shake: 0, roll: 0.25, fov: 0.3 };
 const KEY = 'downhill.settings';
 

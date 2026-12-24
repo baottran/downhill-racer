@@ -5,7 +5,7 @@ import type { RoadQuery, System, TerrainQuery } from '../core/types.ts';
 import type { View } from '../render/pipeline.ts';
 import { atmo, hazeAmount, hazeColor, skyBase, worldPos } from '../render/sky.ts';
 import { clamp, rng } from '../core/noise.ts';
-import { bakedNormal, detailTile, groundColor, heightTexture, mountainShadow, reliefNormal, skyVisibility, useBakedMaps } from './ground.ts';
+import { bakedNormal, detailTile, groundSurface, heightTexture, mountainShadow, skyVisibility, useBakedMaps } from './ground.ts';
 import { decodeTree, DOMAIN, loadTerrain, type BakedTerrain, type TerrainLevel } from './terrain.ts';
 type N = any;
 
@@ -50,25 +50,28 @@ export function createLandscape(view: View, road: RoadQuery, terrain: TerrainQue
     const position = new THREE.Float32BufferAttribute(pos, 3), up = new THREE.BufferAttribute(new Int8Array(pos.length / 3 * 4), 4, true);
     for (let i = 0; i < up.count; i++) up.array[i * 4 + 1] = 127;
 
-    const mat = new THREE.MeshStandardNodeMaterial({ roughness: 1 });
-    mat.normalNode = (cameraViewMatrix as N).mul(vec4(reliefNormal, 0)).xyz.normalize();
     // The ploughed summit lies in an open snowfield, so the snowbanks beside the road have something to run into.
     const top = road.sample(-60), low = road.sample(road.sections[0].end - 60), from = vec2(top.x, top.z), along = vec2(low.x - top.x, low.z - top.z);
     const off: N = (worldPos as N).xz.sub(from), t = off.dot(along).div(along.dot(along)).clamp();
-    mat.colorNode = groundColor(float(0), smoothstep(300, 60, off.sub(along.mul(t)).length()).mul(smoothstep(0.86, 0.95, bakedNormal.y)).mul(0.75)); // flat ground only: the faces keep their rock
-    mat.aoNode = skyVisibility.mul(0.65).add(0.35); // light also bounces off the snow opposite
-    (mat as N).receivedShadowNode = mountainShadow;
+    // Flat ground only: the faces keep their rock.
+    const material = (far: boolean) => {
+      const mat = new THREE.MeshStandardNodeMaterial({ roughness: 1 }), ground = groundSurface(bakedNormal, float(0), smoothstep(300, 60, off.sub(along.mul(t)).length()).mul(smoothstep(0.86, 0.95, bakedNormal.y)).mul(0.75), float(1), far);
+      mat.colorNode = ground.color; mat.normalNode = (cameraViewMatrix as N).mul(vec4(ground.normal, 0)).xyz.normalize();
+      mat.aoNode = skyVisibility.mul(0.65).add(0.35); // light also bounces off the snow opposite
+      (mat as N).receivedShadowNode = mountainShadow; return mat;
+    };
+    const nearMat = material(false), farMat = material(true);
 
     // Merge far, sparse pieces to keep draw calls down.
     const groups = new Map<string, number[]>();
     pieces.forEach((ix, k) => { if (!ix.length) return; const px = k % side, pz = (k / side) | 0, coarse = px < 4 || px > 8 || pz < 7 || pz > 14 ? 4 : 1, key = coarse > 1 ? `c${px >> 2},${pz >> 2}` : `${px},${pz}`; const g = groups.get(key) ?? []; for (const i of ix) g.push(i); groups.set(key, g); });
     const box = new THREE.Box3(), v = new THREE.Vector3();
-    for (const ix of groups.values()) {
+    for (const [key, ix] of groups) {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', position); geo.setAttribute('normal', up); geo.setIndex(new THREE.Uint32BufferAttribute(ix, 1));
       box.makeEmpty(); for (const i of ix) box.expandByPoint(v.fromBufferAttribute(position, i));
       geo.boundingBox = box.clone(); geo.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
-      const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; m.matrixAutoUpdate = false; m.name = 'mountains'; view.world.add(m);
+      const m = new THREE.Mesh(geo, key[0] === 'c' ? farMat : nearMat); m.receiveShadow = true; m.matrixAutoUpdate = false; m.name = 'mountains'; view.world.add(m);
     }
   }
 
