@@ -10,7 +10,7 @@ export const cartoon = uniform(0);
 export const level = uniform(1);
 /** Where the last light sits on screen (0-1, y down), and how much of it can be seen. */
 export const sunAt = uniform(new THREE.Vector3(0.5, 0.3, 0));
-const INK = vec3(0.012, 0.010, 0.030), BRIGHT = 1.45;
+const INK = vec3(0.012, 0.010, 0.030), SOFT_INK = vec3(0.020, 0.016, 0.055), BRIGHT = 1.45;
 
 /** Flat comic colours, one per part, in place of the realistic paint. Linear. */
 export function flatPaint(part: string, c: number[]): number[] {
@@ -47,10 +47,18 @@ export function inked(color: N, depth: N, vel: N, normal: (u: N) => N, size: N):
       turn: at.reduce((m: N, a) => m.max(normal(a).dot(n0).oneMinus()), float(0)),
     };
   };
-  const near = ring(2.6), world = ring(1.4);
+  const near = ring(2.6);
   const rider: N = near.body.max(body.mul(smoothstep(0.012, 0.030, near.bend).max(smoothstep(0.42, 0.62, near.turn))));
-  const scenery: N = smoothstep(0.05, 0.16, world.bend).mul(body.oneMinus()).mul(smoothstep(2500, 60, z0).mul(0.75).add(0.15)).mul(smoothstep(12000, 6000, z0)).mul(vel.sample(u).z.clamp().oneMinus());
-  return vec4(mix(color.rgb, INK, rider.max(scenery).clamp()), 1);
+  // Scenery: outlines of shapes only, never surface detail. Raw depth is straight along any flat surface, however steeply seen, so roads and slopes stay clean.
+  // Drawn just outside the nearer shape, so thin poles and rails keep their colour.
+  const raw = (at: N): N => depth.sample(at).r, r0: N = raw(u).toVar(), step2: N = px.mul(thick.mul(3.1));
+  const gap = (x: number, y: number): N => { const o: N = step2.mul(vec2(x, y)), a: N = raw(u.add(o)).toVar(), b: N = raw(u.sub(o)).toVar(); return a.add(b).sub(r0.mul(2)).div(a.max(b).add(2e-6)); };
+  const edge: N = gap(1, 0).max(gap(0, 1)).max(gap(0.7, 0.7)).max(gap(0.7, -0.7)), front: N = float(0.1).div(raw(u.add(step2)).max(raw(u.sub(step2))).max(raw(u.add(step2.mul(vec2(1, -1))))).max(raw(u.add(step2.mul(vec2(-1, 1))))).max(5e-6));
+  // Nothing round snowflakes, sparks and trails (they write 0 as the fourth velocity value).
+  let speck: N = float(0); for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]]) { const v: N = vel.sample(u.add(step2.mul(vec2(x, y)))); speck = speck.max(v.z.mul(v.w.oneMinus())); }
+  // Strongest close by, lighter with distance, but ridgelines keep a thin line against the sky.
+  const scenery: N = smoothstep(0.08, 0.22, edge).mul(smoothstep(1200, 30, front).mul(0.30).add(0.66)).mul(vel.sample(u).z.clamp().oneMinus()).mul(speck.clamp().oneMinus());
+  return vec4(mix(mix(color.rgb, color.rgb.mul(0.10).add(SOFT_INK), scenery), INK, rider.clamp()), 1);
 }
 
 /** Flattens texture into brush-sized patches and keeps edges: each point takes the calmest of the four corners round it. */
