@@ -1,0 +1,125 @@
+// Renderer, effect order and exposure. Only the main session adds or reorders passes.
+import * as THREE from 'three/webgpu';
+import { pass, mrt, output, normalView, velocity, vec2, vec4, float, uv, uniform, Fn, Loop, int, mix, screenCoordinate, fract, sin, dot, smoothstep,
+  renderOutput, convertToTexture, packNormalToRGB, unpackRGBToNormal, sample, fog, normalWorldGeometry } from 'three/tsl';
+import { taau } from 'three/addons/tsl/display/TAAUNode.js';
+import { ao } from 'three/addons/tsl/display/GTAONode.js';
+import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { atmo, hazeAmount, hazeColor, setAtmosphere, skyFull } from './sky.ts';
+import { atmosphere } from '../core/atmosphere.ts';
+import type { Settings } from '../core/settings.ts';
+import type { RideState } from '../core/types.ts';
+
+type N = any;
+/** Give rider, board and glove materials `material.mrtNode = keepSharp`, and motion blur leaves them alone. */
+export const keepSharp: N = mrt({ velocity: vec4(velocity as N, 1, 1) });
+const ORIGIN_STEP = 512;
+
+export interface View {
+  renderer: THREE.WebGPURenderer;
+  scene: THREE.Scene;
+  /** Everything with a world position goes in here, never directly in the scene. */
+  world: THREE.Group;
+  camera: THREE.PerspectiveCamera;
+  /** Keeps coordinates near the camera small. Call before moving the camera. */
+  recentre(x: number, z: number): void;
+  /** World to scene coordinates, for the camera. */
+  toScene(p: { x: number; y: number; z: number }, out: THREE.Vector3): THREE.Vector3;
+  updateAtmosphere(progress: number, ride: RideState): void;
+  resize(w: number, h: number): void;
+  render(dt: number): void;
+}
+
+export async function createView(canvasParent: HTMLElement, settings: Settings, opts: { webgl?: boolean; fx?: string } = {}): Promise<View> {
+  const renderer = new THREE.WebGPURenderer({ antialias: false, forceWebGL: opts.webgl, reversedDepthBuffer: true });
+  renderer.toneMapping = THREE.AgXToneMapping;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  await renderer.init();
+  canvasParent.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene(), world = new THREE.Group();
+  scene.add(world);
+  const camera = new THREE.PerspectiveCamera(43, 16 / 9, 0.1, 14000);
+  (scene as N).backgroundNode = skyFull((normalWorldGeometry as N).normalize());
+  (scene as N).fogNode = fog(hazeColor, hazeAmount);
+
+  const hemi = new THREE.HemisphereLight(); scene.add(hemi);
+  const sun = new THREE.DirectionalLight(); sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
+  Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 1, far: 80 });
+  scene.add(sun, sun.target);
+
+  const fx = new Set((opts.fx ?? 'ao,taau,blur,bloom').split(','));
+  const scenePass: N = pass(scene, camera);
+  scenePass.setMRT(mrt({ output, normal: packNormalToRGB(normalView), velocity: vec4(velocity as N, 0, 1) }));
+  settings.watch((v) => scenePass.setResolutionScale(fx.has('taau') ? v.resolution : 1));
+  const color = scenePass.getTextureNode('output'), depth = scenePass.getTextureNode('depth'), vel = scenePass.getTextureNode('velocity');
+  const shutter = uniform(0.5);
+  let node: N = color;
+  if (fx.has('ao')) {
+    const normals = sample((u: N) => unpackRGBToNormal(scenePass.getTextureNode('normal').sample(u)));
+    const a: N = ao(depth, normals, camera); a.resolutionScale = 0.5; a.radius.value = 0.7;
+    node = vec4(color.rgb.mul(a.getTextureNode().sample(uv()).r), 1);
+  }
+  if (fx.has('taau')) node = taau(convertToTexture(node) as N, depth, vel, camera);
+  if (fx.has('blur')) {
+    const src: N = convertToTexture(node);
+    node = Fn(() => {
+      const u = uv(), here = vel.sample(u);
+      // Motion vectors are clip-space with y up: turn into a screen offset, then limit its length.
+      const v: N = here.xy.mul(vec2(0.5, -0.5)).mul(shutter).toVar();
+      v.mulAssign(float(0.075).div(v.length().max(0.075)));
+      const jitter = fract(sin(dot(screenCoordinate.xy, vec2(12.9898, 78.233))).mul(43758.5453)).sub(0.5);
+      const own = src.sample(u).rgb;
+      const sum: N = vec4(own, 1).toVar();
+      const COUNT = 14;
+      Loop({ start: int(0), end: int(COUNT), type: 'int', condition: '<' }, ({ i }: N) => {
+        const su = u.add(v.mul(float(i).add(0.5).add(jitter).div(COUNT).sub(0.5)));
+        const w = vel.sample(su).z.lessThan(0.5).select(float(1), float(0)); // never pick up the rider
+        sum.addAssign(vec4(src.sample(su).rgb.mul(w), w));
+      });
+      return (vec4 as N)(mix(sum.rgb.div(sum.a), own, (here.z as N).clamp()), 1);
+    })();
+  }
+  if (fx.has('bloom')) { const t: N = convertToTexture(node); node = t.add(bloom(t, 0.3, 0.55, 1.0)); }
+  const exposure = uniform(1), edge = uniform(0);
+  const fromCentre = (uv() as N).sub(0.5).length();
+  const shade = float(1).sub(smoothstep(0.35, 0.85, fromCentre).mul(edge));
+  const grain = fract(sin(dot(screenCoordinate.xy, vec2(39.3468, 11.135))).mul(24634.6345)).sub(0.5).div(255);
+  const pipeline = new THREE.RenderPipeline(renderer);
+  pipeline.outputColorTransform = false;
+  pipeline.outputNode = (renderOutput(vec4(node.rgb.mul(exposure).mul(shade), 1)) as N).add(grain); // dither last
+
+  const origin = atmo.origin.value;
+  const view: View = {
+    renderer, scene, world, camera,
+    recentre(x, z) {
+      const ox = Math.round(x / ORIGIN_STEP) * ORIGIN_STEP, oz = Math.round(z / ORIGIN_STEP) * ORIGIN_STEP;
+      if (Math.abs(x - origin.x) < ORIGIN_STEP * 0.6 && Math.abs(z - origin.z) < ORIGIN_STEP * 0.6) return;
+      origin.set(ox, 0, oz); world.position.set(-ox, 0, -oz); world.updateMatrixWorld(true);
+    },
+    toScene: (p, out) => out.set(p.x - origin.x, p.y, p.z - origin.z),
+    updateAtmosphere(progress, ride) {
+      const a = atmosphere(progress);
+      setAtmosphere(a);
+      hemi.color.setRGB(...a.skyLight); hemi.groundColor.setRGB(...a.groundLight); hemi.intensity = a.ambient;
+      sun.color.setRGB(...a.sunColor); sun.intensity = a.sunIntensity;
+      view.toScene(ride.position, sun.target.position);
+      // A little higher than the glow, so shadows stay short enough for one small map.
+      sun.position.copy(sun.target.position).add(new THREE.Vector3(0.62, 0.42, -0.78).multiplyScalar(38));
+      exposure.value = a.exposure;
+      edge.value = 0.18 + 0.22 * Math.min(1, ride.speed / 33);
+    },
+    resize(w, h) {
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 2560 / Math.max(w, 1)));
+      renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+    },
+    render(dt) {
+      // Same streak length at any frame rate: about half a 60 fps frame of travel, doubled for drama.
+      shutter.value = settings.values.blur * 1.1 * (1 / 60) / Math.max(dt, 1 / 240);
+      pipeline.render();
+    },
+  };
+  return view;
+}

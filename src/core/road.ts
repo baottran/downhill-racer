@@ -1,0 +1,219 @@
+// The road: single source of truth for physics, meshes, terrain and camera.
+import type { Corner, Edge, EdgeType, RoadQuery, RoadSample, Section, Vec3 } from './types.ts';
+import { clamp, lerp, smoothstep } from './noise.ts';
+
+type Piece = { straight: number } | { turn: number; radius: number }; // turn in degrees, positive right
+const S = (straight: number): Piece => ({ straight });
+const T = (turn: number, radius: number): Piece => ({ turn, radius });
+
+interface SectionDef { id: Section['id']; name: string; kmh: number; grade: number; pieces: Piece[] }
+
+const DESIGN: SectionDef[] = [
+  { id: 'summit', name: 'Summit', kmh: 55, grade: 0.085, pieces: [
+    S(90), T(25, 120), S(60), T(-45, 110), S(50), T(50, 90), S(40), T(-40, 100), S(90), T(20, 150), S(131)] },
+  { id: 'sweepers', name: 'Open sweepers', kmh: 90, grade: 0.09, pieces: [
+    T(-60, 140), S(110), T(70, 120), S(120), T(-50, 180), S(160), T(55, 130), S(90), T(-45, 110), S(258)] },
+  { id: 'cliff', name: 'Cliff traverse', kmh: 95, grade: 0.095, pieces: [
+    T(30, 160), S(90), T(-25, 120), S(70), T(40, 90), S(60), T(-35, 100), S(110), T(30, 140), S(80), T(-30, 85), S(90), T(25, 110), S(60), T(-25, 150), S(249)] },
+  { id: 'hairpins', name: 'Hairpins', kmh: 65, grade: 0.09, pieces: [
+    S(70), T(160, 24), S(190), T(-160, 24), S(200), T(160, 24), S(180), T(-155, 25), S(130), T(20, 120), S(119)] },
+  { id: 'fjord', name: 'Fjord run', kmh: 110, grade: 0.095, pieces: [
+    S(140), T(-35, 200), S(180), T(30, 180), S(160), T(-20, 250), S(120), T(25, 130), S(340)] },
+];
+
+export const HALF_WIDTH = 3.6;
+/** Height of the road at the finish, above the fjord. */
+const END_HEIGHT = 7;
+const FLAT_FINISH = 150;
+const RUNOUT = 60;
+const MAX_EXTENT = 36;
+
+/** Box blur over a table with 1 m spacing. Applied twice it gives smooth corner entries. */
+function blur(src: Float64Array, radius: (i: number) => number): Float64Array {
+  const sum = new Float64Array(src.length + 1);
+  for (let i = 0; i < src.length; i++) sum[i + 1] = sum[i] + src[i];
+  return src.map((_, i) => {
+    const r = Math.min(radius(i), i, src.length - 1 - i);
+    return (sum[i + r + 1] - sum[i - r]) / (2 * r + 1);
+  });
+}
+
+export function createRoad(): RoadQuery {
+  const kappa: number[] = [], grades: number[] = [];
+  const sections: Section[] = [];
+  let carry = 0;
+  for (const def of DESIGN) {
+    const start = kappa.length;
+    for (const p of def.pieces) {
+      const len = 'straight' in p ? p.straight : Math.abs(p.turn) * Math.PI / 180 * p.radius;
+      const n = Math.round(len + carry); carry += len - n;
+      // Keep the exact angle even though the length is rounded.
+      const k = 'straight' in p ? 0 : p.turn * Math.PI / 180 / n;
+      for (let i = 0; i < n; i++) { kappa.push(k); grades.push(def.grade); }
+    }
+    sections.push({ id: def.id, name: def.name, start, end: kappa.length, targetSpeed: def.kmh / 3.6 });
+  }
+  const length = kappa.length - 1;
+  sections[sections.length - 1].end = length;
+  const N = kappa.length;
+  for (let i = N - FLAT_FINISH; i < N; i++) grades[i] = 0.004;
+
+  const rawK = Float64Array.from(kappa);
+  // Tight bends get short entries, fast bends long ones.
+  const hair = sections[3];
+  const ease = (i: number) => (i > hair.start + 30 && i < hair.end - 260 ? 5 : 11);
+  const K = blur(blur(rawK, ease), ease);
+  const G = blur(blur(Float64Array.from(grades), () => 30), () => 30);
+
+  const X = new Float64Array(N), Y = new Float64Array(N), Z = new Float64Array(N), HD = new Float64Array(N);
+  for (let i = 1; i < N; i++) {
+    HD[i] = HD[i - 1] + (K[i - 1] + K[i]) / 2;
+    const h = (HD[i - 1] + HD[i]) / 2, g = (G[i - 1] + G[i]) / 2, flat = 1 / Math.hypot(1, g);
+    X[i] = X[i - 1] + Math.sin(h) * flat; Z[i] = Z[i - 1] - Math.cos(h) * flat; Y[i] = Y[i - 1] - g * flat;
+  }
+  const lift = END_HEIGHT - Y[N - 1];
+  for (let i = 0; i < N; i++) Y[i] += lift;
+  const B = blur(Float64Array.from(K, (k) => clamp(k * 5, -0.07, 0.07)), () => 8);
+
+  const at = (a: Float64Array, s: number) => {
+    const c = clamp(s, 0, length), i = Math.min(Math.floor(c), N - 2);
+    return lerp(a[i], a[i + 1], c - i);
+  };
+
+  const blank = (): RoadSample => ({ s: 0, x: 0, y: 0, z: 0, heading: 0, curvature: 0, grade: 0, bank: 0, halfWidth: HALF_WIDTH,
+    forward: { x: 0, y: 0, z: 0 }, right: { x: 0, y: 0, z: 0 }, up: { x: 0, y: 0, z: 0 } });
+
+  function sample(s: number, out: RoadSample = blank()): RoadSample {
+    const h = at(HD, s), g = at(G, s), b = at(B, s);
+    out.s = s; out.x = at(X, s); out.y = at(Y, s); out.z = at(Z, s);
+    out.heading = h; out.curvature = at(K, s); out.grade = g; out.bank = b;
+    const f = 1 / Math.hypot(1, g), r = 1 / Math.hypot(1, b);
+    const F = out.forward, R = out.right, U = out.up;
+    F.x = Math.sin(h) * f; F.y = -g * f; F.z = -Math.cos(h) * f;
+    R.x = Math.cos(h) * r; R.y = -b * r; R.z = Math.sin(h) * r;
+    U.x = R.y * F.z - R.z * F.y; U.y = R.z * F.x - R.x * F.z; U.z = R.x * F.y - R.y * F.x;
+    // Runs straight on past both ends, so cameras and meshes have somewhere to be.
+    const over = s < 0 ? s : s > length ? s - length : 0;
+    if (over) { out.x += F.x * over; out.y += F.y * over; out.z += F.z * over; out.curvature = 0; }
+    return out;
+  }
+
+  const tmp = blank();
+  function toWorld(s: number, d: number, height = 0, out: Vec3 = { x: 0, y: 0, z: 0 }): Vec3 {
+    const p = sample(s, tmp);
+    out.x = p.x + p.right.x * d + p.up.x * height;
+    out.y = p.y + p.right.y * d + p.up.y * height;
+    out.z = p.z + p.right.z * d + p.up.z * height;
+    return out;
+  }
+
+  // Corners, found from the finished curve.
+  const corners: Corner[] = [];
+  for (let i = 0; i < N;) {
+    if (Math.abs(K[i]) < 1 / 400) { i++; continue; }
+    const dir = Math.sign(K[i]) as 1 | -1, start = i; let apex = i;
+    while (i < N && K[i] * dir >= 1 / 400) { if (Math.abs(K[i]) > Math.abs(K[apex])) apex = i; i++; }
+    corners.push({ start, apex: apex, end: i, radius: 1 / Math.abs(K[apex]), dir });
+  }
+  for (const c of corners) c.apex = Math.round((c.start + c.end) / 2);
+
+  const sectionAt = (s: number) => sections.find((q) => s < q.end) ?? sections[sections.length - 1];
+
+  // What stands beside the road. The valley and fjord are always on the +x side.
+  const OFFSET: Record<EdgeType, number> = { snow: 4.5, verge: 5.6, rail: 4.4, rock: 5.0, blocks: 4.5, drop: 4.7 };
+  const within = (v: number, a: number, b: number) => v >= a && v < b;
+  function edgeType(s: number, side: -1 | 1): EdgeType {
+    const sec = sectionAt(s), t = s - sec.start, len = sec.end - sec.start;
+    if (sec.id === 'summit') return side > 0 && within(t, 560, 700) ? 'blocks' : 'snow';
+    if (sec.id === 'sweepers') {
+      if (side < 0) return within(t, 420, 760) ? 'rock' : t < 60 ? 'snow' : 'verge';
+      return within(t, 160, 300) || within(t, 900, 1040) ? 'blocks' : within(t, 620, 700) ? 'drop' : 'rail';
+    }
+    if (sec.id === 'cliff') {
+      if (side < 0) return 'rock';
+      return within(t, 300, 390) || within(t, 1010, 1100) ? 'blocks' : within(t, 700, 760) ? 'drop' : 'rail';
+    }
+    if (sec.id === 'hairpins') {
+      if (t > len - 300) return side < 0 ? 'verge' : 'rail';
+      // Rail along the downhill side of every leg and round the outside of every bend.
+      const h = at(HD, s);
+      const facing = Math.cos(h) >= 0 ? 1 : -1; // legs going -z have the valley on the right
+      const bend = corners.find((c) => c.radius < 40 && s > c.start - 12 && s < c.end + 12);
+      if (bend) return side === -bend.dir ? 'rail' : 'verge';
+      return side === facing ? 'rail' : 'rock';
+    }
+    if (side < 0) return within(t, 200, 620) ? 'rock' : 'verge';
+    return within(t, 420, 540) ? 'blocks' : 'rail';
+  }
+  // Offsets are blended where the type changes, so nothing juts into the road.
+  const types: Record<string, EdgeType[]> = {}, offsets: Record<string, Float64Array> = {};
+  for (const side of [-1, 1] as const) {
+    types[side] = Array.from({ length: N }, (_, i) => edgeType(i, side));
+    offsets[side] = blur(Float64Array.from(types[side], (t) => OFFSET[t]), () => 6);
+  }
+  const edge = (s: number, side: -1 | 1): Edge => ({ type: types[side][Math.round(clamp(s, 0, length))], offset: at(offsets[side], s) });
+
+  // Corridor reach: 36 m, less where another leg of the road or the inside of a bend is close.
+  const STEP = 4, CN = Math.floor(length / STEP) + 1;
+  const ext: Record<string, Float64Array> = {};
+  for (const side of [-1, 1] as const) {
+    const raw = new Float64Array(CN);
+    for (let i = 0; i < CN; i++) {
+      const s = i * STEP, k = at(K, s) * side;
+      let e = k > 1e-4 ? Math.min(MAX_EXTENT, 0.8 / k) : MAX_EXTENT;
+      const px = at(X, s), pz = at(Z, s), h = at(HD, s), rx = Math.cos(h) * side, rz = Math.sin(h) * side;
+      for (let j = 0; j < CN; j++) {
+        const sj = j * STEP;
+        const vx = at(X, sj) - px, vz = at(Z, sj) - pz, dist2 = vx * vx + vz * vz;
+        if (Math.abs(sj - s) < 45 || dist2 > 5600) continue;
+        // Largest e where the point (s, e) is still closer to s than to sj.
+        const along = vx * rx + vz * rz;
+        if (along > 0) e = Math.min(e, dist2 / (2 * along) - 1);
+      }
+      raw[i] = Math.max(e, 8);
+    }
+    const low = raw.map((_, i) => { let m = Infinity; for (let j = Math.max(0, i - 3); j <= Math.min(CN - 1, i + 3); j++) m = Math.min(m, raw[j]); return m; });
+    ext[side] = blur(low, () => 2);
+  }
+  const extent = (s: number, side: -1 | 1) => {
+    const c = clamp(s, 0, length) / STEP, i = Math.min(Math.floor(c), CN - 2);
+    return lerp(ext[side][i], ext[side][i + 1], Math.min(1, c - i));
+  };
+
+  // Ground shape beside the road, relative to the road plane, averaged over 9 m so it never steps.
+  function shape(type: EdgeType, out: number): number { // out = metres beyond the edge offset
+    if (out <= 0) return type === 'snow' ? 0 : -0.05;
+    switch (type) {
+      case 'snow': return 1.5 * smoothstep(0, 1.3, out) + 0.12 * Math.max(0, out - 1.3);
+      case 'verge': return -0.15 * smoothstep(0, 2, out) + 0.05 * out;
+      case 'rock': return Math.min(out * 4, 9 + (out - 2.25) * 1.1);
+      default: return -0.1 - 1.1 * Math.max(0, out - 0.7); // rail, blocks, drop: the hillside falls away
+    }
+  }
+  function shoulderHeight(s: number, d: number): number {
+    const side = d < 0 ? -1 : 1, a = Math.abs(d), p = sample(s, tmp), base = p.y - p.bank * clamp(d, -8, 8);
+    if (a <= HALF_WIDTH) return base;
+    let sum = 0;
+    for (let i = -3; i <= 3; i++) {
+      const q = clamp(s + i * 1.5, 0, length);
+      sum += shape(types[side][Math.round(q)], a - at(offsets[side], q));
+    }
+    return base + sum / 7;
+  }
+
+  function nearest(x: number, z: number): { s: number; d: number; dist: number } {
+    let best = 0, bd = Infinity;
+    for (let i = 0; i < N; i += 8) { const dx = X[i] - x, dz = Z[i] - z, q = dx * dx + dz * dz; if (q < bd) { bd = q; best = i; } }
+    for (let i = Math.max(0, best - 8), e = Math.min(N - 1, best + 8); i <= e; i++) { const dx = X[i] - x, dz = Z[i] - z, q = dx * dx + dz * dz; if (q < bd) { bd = q; best = i; } }
+    const h = HD[best], along = (x - X[best]) * Math.sin(h) - (z - Z[best]) * Math.cos(h);
+    const s = clamp(best + clamp(along, -1, 1), 0, length);
+    const dx = x - at(X, s), dz = z - at(Z, s), h2 = at(HD, s);
+    const side = dx * Math.cos(h2) + dz * Math.sin(h2);
+    const dist = Math.hypot(dx, dz);
+    return { s, d: side < 0 ? -dist : dist, dist };
+  }
+
+  return { length, sections, corners, sample, toWorld, edge, sectionAt, extent, shoulderHeight, nearest };
+}
+
+export const ROAD_RUNOUT = RUNOUT;

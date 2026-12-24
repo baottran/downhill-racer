@@ -1,0 +1,52 @@
+// Chase camera: over the rail, looking into the next bend, widening with speed.
+import * as THREE from 'three/webgpu';
+import type { FrameInfo, RideState, RoadQuery, System, Vec3 } from '../core/types.ts';
+import type { View } from '../render/pipeline.ts';
+import type { Settings } from '../core/settings.ts';
+import { clamp, lerp, noise3, smoothstep } from '../core/noise.ts';
+
+export function createCamera(view: View, road: RoadQuery, settings: Settings): System {
+  const cam = view.camera, pos = new THREE.Vector3(), look = new THREE.Vector3(), rider = new THREE.Vector3(), t: Vec3 = { x: 0, y: 0, z: 0 };
+  let height = 1.6, side = 0, aheadD = 0, roll = 0, hfov = 70, heading = 0, fresh = true;
+  const ease = (v: number, target: number, rate: number, dt: number) => lerp(v, target, 1 - Math.exp(-rate * dt));
+
+  function update({ dt, time, ride, paused }: FrameInfo) {
+    if (paused && !fresh) dt = 0;
+    const v = ride.speed, fast = smoothstep(8, 33, v), here = road.sample(ride.s), travel = here.heading + ride.yaw;
+    const next = road.sample(ride.s + clamp(v * 1.1, 8, 34));
+    const bend = clamp(next.curvature * 60, -1, 1);
+    const k = fresh ? 1e6 : 1;
+    height = ease(height, lerp(1.66, 1.25, ride.tuck), 2.5 * k, dt || 1e-3);
+    side = ease(side, -bend * 0.7, 1.6 * k, dt || 1e-3);
+    aheadD = ease(aheadD, ride.d * 0.5, 3 * k, dt || 1e-3);
+    heading = ease(heading, travel, 7 * k, dt || 1e-3);
+    // The view widens gently; the camera moves in by the same amount, so the rider keeps their size.
+    const want = lerp(70, 70 + 20 * settings.values.fov, fast);
+    hfov += fresh ? want - hfov : clamp(want - hfov, -8 * dt, 8 * dt);
+    const half = Math.tan(hfov * Math.PI / 360), dist = 3.9 * Math.tan(35 * Math.PI / 180) / half + 0.35;
+
+    // Stand behind the direction of travel, but never inside a wall or beyond the edge.
+    const px = ride.position.x - Math.sin(heading) * dist + here.right.x * side, pz = ride.position.z + Math.cos(heading) * dist + here.right.z * side;
+    const dx = px - here.x, dz = pz - here.z, along = dx * Math.sin(here.heading) - dz * Math.cos(here.heading);
+    const back = road.sample(ride.s + along), bd = (px - back.x) * Math.cos(back.heading) + (pz - back.z) * Math.sin(back.heading);
+    const d = clamp(bd, -road.edge(back.s, -1).offset + 0.5, road.edge(back.s, 1).offset - 0.5);
+    road.toWorld(ride.s + along, d, height, t);
+    view.recentre(ride.position.x, ride.position.z);
+    view.toScene(t, pos); view.toScene(ride.position, rider);
+
+    // Look between the rider and the road ahead.
+    road.toWorld(ride.s + clamp(v * 1.15, 9, 36), aheadD, 0.9, t); view.toScene(t, look);
+    const near = rider.clone().addScaledVector(new THREE.Vector3(ride.forward.x, ride.forward.y, ride.forward.z), 7); near.y += 0.75;
+    look.lerp(near, 0.55);
+    cam.position.copy(pos); cam.up.set(0, 1, 0); cam.lookAt(look);
+
+    roll = ease(roll, -ride.lean * 0.105 * fast * settings.values.roll, 5 * k, dt || 1e-3);
+    const a = 0.005 * settings.values.shake * (fast * 0.45 + ride.slide * 0.35 + ride.wobble * 0.5);
+    cam.rotateZ(roll + a * noise3(time * 17, 1, 0)); cam.rotateX(a * noise3(time * 23, 2, 0)); cam.rotateY(a * 0.7 * noise3(time * 19, 3, 0));
+    const vfov = 2 * Math.atan(half / Math.max(cam.aspect, 1.2)) * 180 / Math.PI;
+    if (Math.abs(vfov - cam.fov) > 1e-4) { cam.fov = vfov; cam.updateProjectionMatrix(); }
+    cam.updateMatrixWorld();
+    fresh = false;
+  }
+  return { update, reset(_r, _s: RideState) { fresh = true; } };
+}
