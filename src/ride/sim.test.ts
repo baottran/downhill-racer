@@ -1,0 +1,298 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRoad } from '../core/road.ts';
+import type { GameEvent, InputState, RideState } from '../core/types.ts';
+import { rng } from '../core/noise.ts';
+import { createRideSim, respawnPoint } from './sim.ts';
+import { autopilot } from './autopilot.ts';
+import { ride, type Bot, type Run } from './bots.ts';
+import { styles } from './styles.ts';
+import { G, TUNING as T } from './tuning.ts';
+
+const road = createRoad(), DT = 1 / 120;
+const clean = ride(road, autopilot);
+const hairpin = road.corners.find((c) => c.radius < 30)!;
+/** The end of the sweepers: 250 m with no bend. */
+const STRAIGHT = 1950;
+const none = (): InputState => ({ steer: 0, tuck: 0, brake: 0, slide: false });
+
+/** Runs from s at a speed, with an input function, until it returns null or the ride stops. */
+function play(s: number, kmh: number, drive: (st: RideState, t: number) => Partial<InputState> | null, set: Partial<RideState> = {}) {
+  const sim = createRideSim(road), log: (GameEvent & { t: number })[] = [];
+  sim.reset(s, kmh / 3.6, 'start'); Object.assign(sim.state, set);
+  let t = 0;
+  for (; t < 60 && sim.state.mode === 'riding'; t += DT) {
+    const i = drive(sim.state, t); if (!i) break;
+    sim.step(DT, { ...none(), ...i }, (e) => log.push({ ...e, t }));
+  }
+  const has = (type: GameEvent['type']) => log.some((e) => e.type === type);
+  return { st: sim.state, log, t, has, cause: log.find((e) => e.type === 'crash')?.cause };
+}
+const steerWell = (st: RideState) => autopilot(st, road, none()).steer;
+
+test('the scripted driver finishes cleanly, in time and fast', () => {
+  assert.ok(clean.finished);
+  assert.equal(clean.counts.crash ?? 0, 0);
+  assert.equal(clean.counts.scrape ?? 0, 0);
+  assert.ok(clean.time > 225 && clean.time < 285, `time ${clean.time}`);
+  assert.ok(clean.top * 3.6 >= 115, `top ${clean.top * 3.6}`);
+  for (const sec of clean.sections.slice(1)) assert.ok(sec.min * 3.6 >= 45, `min ${sec.min * 3.6}`);
+  assert.equal(clean.counts.section, 4);
+  assert.equal(clean.counts.finish, 1);
+});
+
+test('on/off keys with 0.2 s delay can also finish without a crash', () => {
+  const r = ride(road, styles.keyboard());
+  assert.ok(r.finished && !r.counts.crash, JSON.stringify(r.counts));
+  assert.ok(r.time < 285, `time ${r.time}`);
+});
+
+test('same inputs give an identical run', () => {
+  const b = ride(road, autopilot);
+  assert.equal(b.trace, clean.trace); assert.equal(b.time, clean.time); assert.equal(b.score, clean.score);
+  const c = ride(road, styles.random(), { maxTime: 90 }), d = ride(road, styles.random(), { maxTime: 90 });
+  assert.equal(c.trace, d.trace);
+});
+
+test('a standing start takes two or three pushes to about 30 km/h', () => {
+  let at = 0;
+  const r = play(0, 0, (st, t) => { if (st.push > 0) at = t; return t < 6 ? { steer: steerWell(st) } : null; });
+  const pushes = r.log.filter((e) => e.type === 'push').length;
+  assert.ok(pushes === 2 || pushes === 3, `${pushes} pushes`);
+  const after = play(0, 0, (st, t) => (t <= at ? { steer: steerWell(st) } : null)).st.speed * 3.6;
+  assert.ok(after > 25 && after < 37, `${after} km/h after pushing`);
+});
+
+test('holding tuck forever ends in a crash', () => {
+  const steered = ride(road, styles.alwaysTuck(), { stopOnCrash: true });
+  assert.equal(steered.counts.crash, 1);
+  assert.equal(play(STRAIGHT, 92, (st) => ({ tuck: 1, steer: steerWell(st) })).cause, 'wobble');
+});
+
+test('tuck wobble: about 6 s to fill, about 1 s from warning to crash, and it can be saved', () => {
+  const held = play(STRAIGHT, 95, (st) => ({ tuck: 1, steer: steerWell(st) }));
+  assert.ok(held.t > 5 && held.t < 7.5, `filled in ${held.t}`);
+  const warn = held.log.find((e) => e.type === 'wobbleWarning')!, crash = held.log.find((e) => e.type === 'crash')!;
+  assert.ok(crash.t - warn.t > 0.9 && crash.t - warn.t < 1.3, `${crash.t - warn.t} s to react`);
+  let let_go = 0;
+  const saved = play(STRAIGHT, 95, (st, t) => { if (!let_go && st.wobble >= T.wobble.warn) let_go = t; return t > 8.5 ? null : { tuck: let_go && t > let_go + 0.5 ? 0 : 1, steer: steerWell(st) }; });
+  assert.equal(saved.cause, undefined);
+  assert.ok(saved.st.wobble < 0.8);
+});
+
+test('jerky steering fills wobble faster', () => {
+  const fill = (jerky: boolean) => play(STRAIGHT, 95, (st, t) => ({ tuck: 1, steer: jerky ? (Math.floor(t * 6) % 2 ? 0.7 : -0.7) : steerWell(st) }));
+  const calm = fill(false), rough = fill(true);
+  assert.equal(rough.cause, 'wobble');
+  assert.ok(rough.t < calm.t * 0.75, `${rough.t} against ${calm.t}`);
+});
+
+test('wobble settles fastest in a slide, then a carve, then the air-brake, then standing still', () => {
+  // The long 70 degree sweeper gives a steady carve.
+  const c = road.corners[6];
+  const clear = (s: number, how: (st: RideState) => Partial<InputState>) => play(s, 95, (st) => (st.wobble > 0.02 ? how(st) : null), { wobble: 0.7 }).t / 0.7;
+  const slide = clear(STRAIGHT, () => ({ slide: true })), carve = clear(c.start + 25, (st) => ({ steer: steerWell(st) }));
+  const brake = clear(STRAIGHT, (st) => ({ brake: 1, steer: steerWell(st) })), coast = clear(STRAIGHT, (st) => ({ steer: steerWell(st) }));
+  assert.ok(slide < carve && carve < brake && brake < coast, `${slide} ${carve} ${brake} ${coast}`);
+  assert.ok(carve > 1.2 && carve < 2, `carve ${carve}`);
+});
+
+test('each move slows, holds and speeds up as designed', () => {
+  const rate = (i: Partial<InputState>) => { const r = play(STRAIGHT, 100, (_, t) => (t < 1 ? i : null)); return (r.st.speed * 3.6 - 100) / r.t; };
+  const tuck = rate({ tuck: 1 }), coast = rate({}), brake = rate({ brake: 1 }), slide = rate({ slide: true });
+  assert.ok(tuck > 0 && coast < 0 && brake < coast - 5 && slide < brake - 8, `${tuck} ${coast} ${brake} ${slide}`);
+});
+
+test('no move has to be avoided or can replace the others', () => {
+  const time = (name: string) => ride(road, styles[name]());
+  const noTuck = time('noTuck'), noSlide = time('noSlide'), carveOnly = time('carveOnly');
+  assert.ok(noTuck.time > clean.time + 10 && noTuck.score < clean.score);
+  assert.ok(noSlide.time > clean.time + 5 && noSlide.score < clean.score * 0.9);
+  assert.ok(carveOnly.score < clean.score * 0.75);
+  // Holding the tuck right up to the warning pays, for those who dare.
+  const brave = time('tuckToWarning');
+  assert.ok(!brave.counts.crash && brave.time < clean.time - 3 && brave.score > clean.score);
+});
+
+/** Tries many plans through the first hairpin and returns the quickest that touches nothing. */
+function bestHairpin(kmh: number, plans: { brakeAt: number; slideAt: number; until: number }[]) {
+  let best = Infinity, spins = 0;
+  for (const p of plans) {
+    let done = false;
+    const r = play(3500, kmh, (st) => {
+      const o = autopilot(st, road, none());
+      if (st.s > p.slideAt && st.speed * 3.6 <= p.until) done = true;
+      if (st.s < hairpin.start + 10 || (st.s > p.slideAt && !done)) {
+        o.slide = st.s > p.slideAt && !done; o.brake = st.s > p.brakeAt && !o.slide ? 1 : 0; o.tuck = st.s < Math.min(p.brakeAt, p.slideAt) ? 1 : 0;
+        if (o.slide && st.s > hairpin.start - 15) o.steer = hairpin.dir;
+      } else o.slide = false;
+      return st.s < hairpin.end ? o : null;
+    });
+    if (r.cause === 'spin') spins++;
+    if (!r.cause && !r.has('scrape')) best = Math.min(best, r.t);
+  }
+  return { best, spins };
+}
+const steps = (a: number, b: number, d: number) => Array.from({ length: Math.floor((b - a) / d) + 1 }, (_, i) => a + i * d);
+
+test('a slide at the right moment beats air-braking through a hairpin', () => {
+  for (const kmh of [85, 95]) {
+    const slide = bestHairpin(kmh, steps(3520, 3560, 4).flatMap((slideAt) => [54, 60, 66].map((until) => ({ brakeAt: 9e9, slideAt, until }))));
+    const brake = bestHairpin(kmh, steps(3500, 3560, 3).map((brakeAt) => ({ brakeAt, slideAt: 9e9, until: 0 })));
+    assert.ok(slide.best < Infinity);
+    assert.ok(slide.best < brake.best - 0.3, `${kmh}: slide ${slide.best}, brake ${brake.best}`);
+  }
+});
+
+test('a flat-out hairpin entry needs the air-brake before the slide', () => {
+  const at = steps(3511, 3560, 4), out = [54, 60, 66];
+  const slideOnly = bestHairpin(116, at.flatMap((slideAt) => out.map((until) => ({ brakeAt: 9e9, slideAt, until }))));
+  const both = bestHairpin(116, at.flatMap((slideAt) => out.flatMap((until) => [8, 16, 24].map((d) => ({ brakeAt: slideAt - d, slideAt, until })))));
+  assert.ok(both.best < Infinity);
+  assert.ok(both.best < slideOnly.best, `both ${both.best}, slide only ${slideOnly.best}`);
+});
+
+test('a slide started too late runs wide', () => {
+  const wide = (from: number) => { let max = 0; play(3520, 95, (st) => { max = Math.max(max, -st.d * hairpin.dir); const on = st.s > from && st.speed > 15.5; return st.s < hairpin.end - 10 ? { steer: on ? hairpin.dir : steerWell(st), slide: on } : null; }); return max; };
+  assert.ok(wide(hairpin.start + 14) > wide(hairpin.start - 14) + 1.5, `${wide(hairpin.start + 14)} ${wide(hairpin.start - 14)}`);
+});
+
+test('every crash cause can happen', () => {
+  assert.equal(play(STRAIGHT, 100, () => ({ slide: true })).cause, 'spin');
+  assert.equal(play(STRAIGHT, 95, (st) => ({ tuck: 1, steer: steerWell(st) })).cause, 'wobble');
+  const drop = steps(0, road.length, 5).find((s) => road.edge(s, 1).type === 'drop' && road.edge(s + 60, 1).type === 'drop')!;
+  assert.equal(play(drop, 60, () => ({ steer: 1 })).cause, 'drop');
+  assert.equal(play(2720, 90, () => ({ steer: -1 })).cause, 'edge');
+});
+
+test('glancing contact scrapes and slows; hard contact is worse; snow is softer than rock', () => {
+  // Aim at the left edge at a set angle from 1 m away.
+  const touch = (s: number, yaw: number) => {
+    const edge = road.edge(s, -1);
+    const r = play(s, 80, (_, t) => (t < 0.8 ? {} : null), { yaw: -yaw, d: -(edge.offset - 1) });
+    return { ...r, lost: 80 - r.st.speed * 3.6 };
+  };
+  const rock = 2695, snow = 170;
+  assert.equal(road.edge(rock, -1).type, 'rock'); assert.equal(road.edge(snow, -1).type, 'snow');
+  const free = play(rock, 80, (_, t) => (t < 0.8 ? {} : null)).st.speed * 3.6;
+  const glance = touch(rock, 0.07), hard = touch(rock, 0.14);
+  assert.ok(glance.has('scrape') && !glance.has('impact') && !glance.cause);
+  assert.ok(80 - glance.lost < free - 1);
+  assert.ok(hard.has('impact') && !hard.cause && hard.lost > glance.lost);
+  assert.equal(touch(rock, 0.25).cause, 'edge');
+  const soft = touch(snow, 0.14);
+  assert.ok(soft.has('scrape') && !soft.has('impact') && soft.lost < hard.lost);
+  assert.equal(touch(snow, 0.25).cause, undefined);
+});
+
+test('gravel drags', () => {
+  const s = STRAIGHT; assert.equal(road.edge(s, -1).type, 'verge');
+  const at = (d: number) => play(s, 80, (_, t) => (t < 1 ? {} : null), { d }).st.speed;
+  assert.ok(at(-4.8) < at(0) - 1.5);
+});
+
+test('a rail is no way round a corner', () => {
+  // Lean on the outside of the first hairpin instead of turning.
+  for (const kmh of [50, 65, 95]) {
+    const r = play(hairpin.start - 5, kmh, (st) => (st.s < hairpin.end ? {} : null));
+    const good = play(hairpin.start - 5, Math.min(kmh, 52), (st) => { const o = autopilot(st, road, none()); return st.s < hairpin.end ? o : null; });
+    assert.ok(r.cause || r.t > good.t * 1.3, `${kmh}: ${r.t} against ${good.t}`);
+  }
+});
+
+test('a crash takes at most 1.2 s and stops the rider', () => {
+  const sim = createRideSim(road); sim.reset(STRAIGHT, 30, 'start');
+  let t = 0; while (sim.state.mode === 'riding') sim.step(DT, { ...none(), slide: true }, () => {});
+  let last = sim.state.speed; assert.equal(sim.state.multiplier, 1);
+  while (sim.state.speed > 0) { sim.step(DT, none(), () => {}); t += DT; assert.ok(sim.state.speed <= last); last = sim.state.speed; }
+  assert.ok(t <= 1.2, `${t}`);
+  while (sim.state.crashTime <= 1.2) sim.step(DT, none(), () => {}); // main.ts waits for this
+});
+
+test('respawn: right speed, never further on, clear of bends, quickly back to pace', () => {
+  for (let s = 0; s < road.length - 250; s += 25) {
+    const at = respawnPoint(road, s), sec = road.sectionAt(at.s);
+    assert.ok(at.s <= s && at.s > s - 230, `${s} -> ${at.s}`);
+    assert.ok(Math.abs(at.speed - Math.max(12.5, sec.targetSpeed * 0.6)) < 1e-9);
+    assert.ok(!road.corners.some((c) => at.s > c.start && at.s < c.end), `${at.s} is in a bend`);
+    const sim = createRideSim(road); sim.reset(at.s, at.speed, 'respawn');
+    let t = 0;
+    while (sim.state.speed < 0.7 * road.sectionAt(sim.state.s).targetSpeed) {
+      sim.step(DT, autopilot(sim.state, road, none()), (e) => assert.notEqual(e.type, 'crash'));
+      t += DT; assert.ok(t < 5, `from ${s}: ${sim.state.speed * 3.6} km/h after 5 s`);
+    }
+  }
+});
+
+test('respawn keeps time and score; a new run clears them', () => {
+  const crashed = () => { const sim = createRideSim(road); sim.reset(1900, 28, 'start'); while (sim.state.mode === 'riding') sim.step(DT, { ...none(), tuck: 1, slide: sim.state.s > 1960 }, () => {}); return sim; };
+  const a = crashed(), { time, score } = a.state; assert.ok(time > 1 && score > 10);
+  a.reset(1800, 15, 'respawn'); assert.equal(a.state.time, time); assert.equal(a.state.score, score);
+  // Ground already covered pays nothing the second time.
+  while (a.state.s < 1890) a.step(DT, autopilot(a.state, road, none()), () => {});
+  assert.equal(a.state.score, score);
+  const b = crashed(); b.reset(0, 0, 'restart'); assert.equal(b.state.time, 0); assert.equal(b.state.score, 0);
+  const c = crashed(); c.reset(1800, 15); assert.equal(c.state.score, score, 'the current main.ts call still works');
+});
+
+test('slides score once per bend and only near bends', () => {
+  const slides = (r: Run) => r.events.filter((e) => e.type === 'slideEnd');
+  assert.equal(slides(clean).length, 4);
+  for (const e of slides(clean)) assert.ok(e.type === 'slideEnd' && e.quality > 0.6);
+  const off = play(STRAIGHT + 60, 95, (_, t) => (t < 1.2 ? { slide: t < 0.8 } : null));
+  assert.equal(off.log.find((e) => e.type === 'slideEnd')?.quality, 0);
+  const twice = play(3530, 90, (st, t) => { const o = autopilot(st, road, none()); o.slide = t < 0.7 || (t > 1.3 && t < 1.8); return st.s < hairpin.end - 20 ? o : null; });
+  const q = twice.log.flatMap((e) => (e.type === 'slideEnd' ? [e.quality] : []));
+  assert.ok(q.length === 2 && q[0] > 0.1 && q[1] === 0, `${q}`);
+});
+
+test('tapping the slide is not a free brake', () => {
+  const tapped = play(STRAIGHT, 116, (_, t) => (t < 4 ? { slide: Math.floor(t * 60) % 2 === 0 } : null));
+  assert.ok(tapped.log.filter((e) => e.type === 'slideStart').length < 14);
+  assert.equal(tapped.st.multiplier, 1);
+});
+
+test('near misses: once per 50 m, only when fast, close and not touching', () => {
+  const s = 2720, off = road.edge(s, -1).offset, close = off - 0.35 - 0.4;
+  assert.equal(road.edge(s, -1).type, 'rock');
+  const pass = (kmh: number, d: number) => play(s, kmh, (st) => (st.s < s + 40 ? {} : null), { d: -d }).log.filter((e) => e.type === 'nearMiss').length;
+  assert.equal(pass(90, close), 1); assert.equal(pass(55, close), 0); assert.equal(pass(90, 2), 0);
+});
+
+test('lazy and spamming styles score under half of a clean run', () => {
+  for (const name of ['railRight', 'railLeft', 'railCorners', 'railCareful', 'handsOff', 'slideSpammer', 'slideTapper', 'slideEveryBend', 'slowRoller', 'slowRoller75', 'alwaysTuck']) {
+    const r = ride(road, styles[name](), { maxTime: 600 });
+    assert.ok(r.score < clean.score * 0.5, `${name}: ${r.score.toFixed(0)} of ${clean.score.toFixed(0)}`);
+  }
+});
+
+test('stays finite and in bounds under random and broken inputs', () => {
+  for (let seed = 1; seed <= 12; seed++) {
+    const r = rng(seed), i = none(); let n = 0, last = 0;
+    const wild: Bot = (st) => {
+      for (const [k, v] of Object.entries(st)) if (typeof v === 'number') assert.ok(Number.isFinite(v), `${k} at ${st.s}`);
+      const lim = Math.max(road.edge(st.s, -1).offset, road.edge(st.s, 1).offset) + 1;
+      assert.ok(Math.abs(st.d) <= lim && st.s >= 0 && st.s <= road.length && st.speed >= 0 && st.speed < 45, `s ${st.s} d ${st.d} v ${st.speed}`);
+      assert.ok(st.wobble >= 0 && st.wobble <= 1 && Math.abs(st.lean) <= 1 && st.multiplier >= 1 && st.multiplier <= 5 && st.score >= last);
+      last = st.score;
+      if (n++ % (2 + seed * 3) === 0) { i.steer = r() < 0.02 ? NaN : r() * 3 - 1.5; i.tuck = r() < 0.7 ? 1 : 0; i.brake = r() < 0.1 ? 1 : 0; i.slide = r() < 0.08; }
+      return i;
+    };
+    ride(road, wild, { s: (seed * 479) % 5500, speed: 30, maxTime: 60 });
+  }
+});
+
+test('after the finish the clock stops and the rider rolls to rest on the road', () => {
+  const sim = createRideSim(road); sim.reset(5900, 30, 'start');
+  while (sim.state.mode === 'riding') sim.step(DT, none(), () => {});
+  const t = sim.state.time;
+  for (let i = 0; i < 1200; i++) sim.step(DT, none(), () => assert.fail('no events after the finish'));
+  assert.equal(sim.state.time, t); assert.equal(sim.state.speed, 0); assert.ok(sim.state.s < road.length);
+});
+
+test('cornering limits match the plan', () => {
+  assert.deepEqual([T.grip.tuck, T.grip.carve, T.grip.slide], [0.45, 1, 1.2]);
+  // Full steer on a straight, measured as sideways acceleration.
+  const r = play(STRAIGHT, 60, (_, t) => (t < 0.5 ? { steer: 1 } : null));
+  assert.ok(r.st.speed * Math.sin(r.st.yaw) / (0.4 * G) > 0.6);
+});
