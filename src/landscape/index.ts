@@ -1,37 +1,138 @@
+// Mountains, fjord and village lights. The shapes come from public/data/terrain.bin (tools/bake-terrain.ts).
 import * as THREE from 'three/webgpu';
-import { float, vec3, mix, max, normalize, cameraPosition, positionWorld, mx_noise_float, time } from 'three/tsl';
+import { cameraPosition, cameraViewMatrix, Fn, float, instancedBufferAttribute, Loop, int, max, mix, mrt, normalize, positionWorld, smoothstep, texture, time, uv, vec2, vec3, vec4 } from 'three/tsl';
 import type { RoadQuery, System, TerrainQuery } from '../core/types.ts';
 import type { View } from '../render/pipeline.ts';
-import { atmo, skyBase, worldPos } from '../render/sky.ts';
-import { groundColor } from './ground.ts';
+import { atmo, hazeAmount, hazeColor, skyBase, worldPos } from '../render/sky.ts';
+import { clamp, rng } from '../core/noise.ts';
+import { detailTile, groundColor, heightTexture, mountainShadow, reliefNormal, skyVisibility, useBakedMaps } from './ground.ts';
+import { decodeTree, DOMAIN, loadTerrain, type BakedTerrain, type TerrainLevel } from './terrain.ts';
 type N = any;
 
-/** Far terrain and fjord. Inside the corridor it sinks out of sight; the corridor mesh covers that strip. */
+/** Metres the ground drops under the roadside mesh, which covers that strip. Full height again just inside its outer lip. */
+const SINK = 14;
+
 export function createLandscape(view: View, road: RoadQuery, terrain: TerrainQuery): System {
-  return {
-    init() {
-      const x0 = -1800, x1 = 4200, z0 = -7000, z1 = 1500, cell = 25;
-      const nx = (x1 - x0) / cell, nz = (z1 - z0) / cell, TILE = 40;
-      const mat = new THREE.MeshStandardNodeMaterial({ roughness: 1 });
-      mat.colorNode = groundColor(float(0), float(0));
-      for (let tz = 0; tz < nz; tz += TILE) for (let tx = 0; tx < nx; tx += TILE) {
-        const w = Math.min(TILE, nx - tx), h = Math.min(TILE, nz - tz), cx = x0 + (tx + w / 2) * cell, cz = z0 + (tz + h / 2) * cell;
-        const geo = new THREE.PlaneGeometry(w * cell, h * cell, w, h).rotateX(-Math.PI / 2), pos = geo.attributes.position;
-        for (let i = 0; i < pos.count; i++) {
-          const x = pos.getX(i) + cx, z = pos.getZ(i) + cz, n = road.nearest(x, z);
-          pos.setY(i, terrain.height(x, z) - (n.dist < road.extent(n.s, n.d < 0 ? -1 : 1) + 6 ? 14 : 0));
-        }
-        geo.computeVertexNormals();
-        const m = new THREE.Mesh(geo, mat); m.position.set(cx, 0, cz); view.world.add(m);
+  let baked = terrain as BakedTerrain;
+
+  /** 0 outside the roadside strip, up to SINK well inside it. */
+  function sinker(): (x: number, z: number) => number {
+    const near = new Set<number>(), key = (x: number, z: number) => Math.floor(x / 32) * 4096 + Math.floor(z / 32);
+    for (let s = -140; s <= road.length + 140; s += 10) { const p = road.sample(s); for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) near.add(key(p.x + a * 32, p.z + b * 32)); }
+    return (x, z) => {
+      if (!near.has(key(x, z))) return 0;
+      const n = road.nearest(x, z); let d = n.d;
+      if (n.s <= 0.01 || n.s >= road.length - 0.01) { // the strip runs on 100 m past both ends
+        const p = road.sample(n.s), a = Math.abs((x - p.x) * p.forward.x + (z - p.z) * p.forward.z);
+        if (a > 92) return 0; if (a > 1) d = (x - p.x) * p.right.x + (z - p.z) * p.right.z;
       }
-      const water = new THREE.MeshBasicNodeMaterial();
-      const p = worldPos, t = (time as N).mul(0.25);
-      const n = normalize(vec3(mx_noise_float(vec3(p.x.mul(0.05), p.z.mul(0.09), t)).mul(0.05), 1, mx_noise_float(vec3(p.z.mul(0.05), p.x.mul(0.07), t.add(9))).mul(0.05)));
-      const eye = normalize((positionWorld as N).sub(cameraPosition)), r = eye.sub(n.mul(eye.dot(n).mul(2)));
-      const f = float(1).sub(max(n.dot(eye.negate()), 0)).pow(5).mul(0.95).add(0.04);
-      water.colorNode = mix((atmo.zenith as N).mul(0.10), skyBase(vec3(r.x, r.y.abs(), r.z)), f);
-      const sea = new THREE.Mesh(new THREE.PlaneGeometry(9000, 12000).rotateX(-Math.PI / 2), water);
-      sea.position.set(2400, 0, -3000); view.world.add(sea);
+      const inside = road.extent(n.s, d < 0 ? -1 : 1) - Math.abs(d);
+      return clamp((inside - 3) * 1.6, 0, SINK);
+    };
+  }
+
+  function mountains(): void {
+    // One shared vertex list, many index lists: neighbouring pieces use the very same vertices, so no hairline gaps.
+    const id = new Map<number, number>(), pos: number[] = [], sink = sinker(), PIECE = 1024, side = DOMAIN.size / PIECE;
+    const pieces: number[][] = Array.from({ length: side * side }, () => []);
+    const vertex = (i: number, j: number) => {
+      const k = j * 8192 + i; let v = id.get(k);
+      if (v === undefined) { v = pos.length / 3; id.set(k, v); const x = DOMAIN.x + i * DOMAIN.unit, z = DOMAIN.z + j * DOMAIN.unit; pos.push(x, baked.height(x, z) - sink(x, z), z); }
+      return v;
+    };
+    decodeTree(baked.tree, (ax, az, bx, bz, cx, cz) => {
+      const a = vertex(ax, az), b = vertex(bx, bz), c = vertex(cx, cz);
+      if (pos[a * 3 + 1] < -12 && pos[b * 3 + 1] < -12 && pos[c * 3 + 1] < -12) return; // sea bed
+      const px = Math.min(side - 1, Math.floor((ax + bx + cx) / 3 * DOMAIN.unit / PIECE)), pz = Math.min(side - 1, Math.floor((az + bz + cz) / 3 * DOMAIN.unit / PIECE));
+      const flip = (bx - ax) * (cz - az) - (bz - az) * (cx - ax) > 0;
+      pieces[pz * side + px].push(a, flip ? c : b, flip ? b : c);
+    });
+    const position = new THREE.Float32BufferAttribute(pos, 3), up = new THREE.BufferAttribute(new Int8Array(pos.length / 3 * 4), 4, true);
+    for (let i = 0; i < up.count; i++) up.array[i * 4 + 1] = 127;
+
+    const mat = new THREE.MeshStandardNodeMaterial({ roughness: 1 });
+    mat.normalNode = (cameraViewMatrix as N).mul(vec4(reliefNormal, 0)).xyz.normalize();
+    mat.colorNode = groundColor(float(0), float(0));
+    mat.aoNode = skyVisibility;
+    (mat as N).receivedShadowNode = mountainShadow;
+
+    // Merge far, sparse pieces to keep draw calls down.
+    const groups = new Map<string, number[]>();
+    pieces.forEach((ix, k) => { if (!ix.length) return; const px = k % side, pz = (k / side) | 0, coarse = px < 4 || px > 8 || pz < 7 || pz > 14 ? 4 : 1, key = coarse > 1 ? `c${px >> 2},${pz >> 2}` : `${px},${pz}`; const g = groups.get(key) ?? []; for (const i of ix) g.push(i); groups.set(key, g); });
+    const box = new THREE.Box3(), v = new THREE.Vector3();
+    for (const ix of groups.values()) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', position); geo.setAttribute('normal', up); geo.setIndex(new THREE.Uint32BufferAttribute(ix, 1));
+      box.makeEmpty(); for (const i of ix) box.expandByPoint(v.fromBufferAttribute(position, i));
+      geo.boundingBox = box.clone(); geo.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+      const m = new THREE.Mesh(geo, mat); m.receiveShadow = true; m.matrixAutoUpdate = false; m.name = 'mountains'; view.world.add(m);
+    }
+  }
+
+  function fjord(l: TerrainLevel): void {
+    const ground = texture(heightTexture(l)) as N, span = vec2(l.nx, l.nz);
+    const heightAt = (xz: N): N => ground.sample(xz.sub(vec2(l.x, l.z)).div(l.cell).add(0.5).div(span)).x;
+    const m = new THREE.MeshBasicNodeMaterial({ fog: false });
+    m.colorNode = Fn(() => {
+      const p: N = worldPos, t = (time as N), to = (positionWorld as N).sub(cameraPosition), dist = to.length().toVar(), eye = to.div(dist).toVar();
+      // Wind: long soft lanes of ruffled water between mirror-calm ones.
+      const lane = detailTile.sample(vec2(p.x.mul(0.8).add(p.z.mul(0.6)).div(900), p.z.mul(0.8).sub(p.x.mul(0.6)).div(5200)).add(vec2(t.mul(0.0006), 0))).w;
+      const ruffled = smoothstep(0.46, 0.70, lane).toVar();
+      const w1 = detailTile.sample(p.xz.div(vec2(61, 43)).add(vec2(t.mul(0.011), t.mul(0.006)))).xy, w2 = detailTile.sample(p.zx.div(vec2(23, 29)).sub(vec2(t.mul(0.017), t.mul(0.009)))).xy;
+      const wave = w1.add(w2).sub(1).mul(ruffled.mul(0.05).add(0.014));
+      const n = normalize(vec3(wave.x, 1, wave.y));
+      const r: N = eye.sub(n.mul(eye.dot(n).mul(2))).toVar(); r.y.assign(r.y.abs().max(0.004));
+      // Walk along the reflected ray over the height map: do we meet a mountain before the sky?
+      const over: N = float(-1).toVar(), far: N = float(4000).toVar(), step: N = float(24).toVar();
+      Loop({ start: int(0), end: int(20), type: 'int', condition: '<' }, () => {
+        const above = heightAt(p.xz.add(r.xz.mul(step))).sub(r.y.mul(step)).div(step);
+        far.assign(above.greaterThan(0.0).and(over.lessThan(0.0)).select(step, far));
+        over.assign(max(over, above)); step.mulAssign(1.34);
+      });
+      const hit = smoothstep(-0.012, 0.022, over);
+      const sky = skyBase(normalize(vec3(r.x, r.y.add(ruffled.mul(0.10)).add(0.05), r.z))).mul(0.72);
+      const slope = mix((atmo.zenith as N).mul(0.16), (atmo.horizon as N).mul(0.13), 0.5);
+      const mountain = mix(slope, skyBase(normalize(vec3(r.x, 0.10, r.z))).mul(0.6), float(1).sub((far.mul(atmo.haze).mul(-1.0) as N).exp()));
+      const facing = max(n.dot(eye.negate()), 0), mirror = float(1).sub(facing).pow(5).mul(mix(float(0.74), float(0.55), ruffled)).add(0.03);
+      const depth = heightAt(p.xz), shallow = smoothstep(-9, 0, depth);
+      const body = mix((atmo.zenith as N).mul(0.045), (atmo.horizon as N).mul(vec3(0.05, 0.075, 0.075)), shallow);
+      const lit = mix(body, mix(sky, mountain, hit), mirror);
+      // Less haze than the slopes above it, or the water turns to milk.
+      const mist: N = hazeAmount;
+      return mix(lit, (hazeColor as N).mul(mist.mul(0.35).add(0.62)), mist.mul(mist.mul(0.4).add(0.6)));
+    })();
+    const sea = new THREE.Mesh(new THREE.PlaneGeometry(26000, 26000).rotateX(-Math.PI / 2), m);
+    sea.position.set(2400, 0, -7000); sea.name = 'fjord'; view.world.add(sea);
+  }
+
+  function villages(): void {
+    // Centre, radius, number of lights.
+    const places = [[1660, -4950, 200, 40], [1560, -3050, 130, 16], [2400, -7150, 200, 30], [430, -6150, 130, 14], [-260, -6880, 160, 22], [3720, -8620, 200, 22], [900, -950, 260, 16]];
+    const rnd = rng(77), at: number[] = [];
+    for (const [cx, cz, r, count] of places) for (let i = 0, tries = 0; i < count && tries < 4000; tries++) {
+      const a = rnd() * 6.283, d = Math.sqrt(rnd()) * r * (1 + tries / 1500), x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d, y = baked.height(x, z);
+      if (y < 2 || y > 60 || Math.hypot(baked.height(x + 12, z) - y, baked.height(x, z + 12) - y) > 9 || road.nearest(x, z).dist < 60) continue;
+      at.push(x, y + 3.5, z, 0.45 + rnd() * rnd() * 1.6); i++;
+    }
+    const geo = new THREE.PlaneGeometry(1, 1), m = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+    const a: N = instancedBufferAttribute(new THREE.InstancedBufferAttribute(new Float32Array(at), 4) as N, 'vec4');
+    m.positionNode = a.xyz;
+    // Never smaller than about two pixels, or they would flicker; dimmer instead.
+    const d = a.xyz.sub(atmo.origin).sub(cameraPosition).length();
+    m.scaleNode = d.mul(0.0062).max(3);
+    m.mrtNode = mrt({ normal: vec4(0), velocity: vec4(0) }); // light only: leave the ground's normals and motion as they are
+    const round = smoothstep(0.5, 0.05, (uv() as N).sub(0.5).length());
+    m.colorNode = mix(vec3(1.0, 0.55, 0.22), vec3(1.0, 0.78, 0.5), a.w.mul(0.5).clamp()).mul(round.pow(3)).mul(a.w).mul(atmo.lamps).mul(11).mul(float(1).sub((hazeAmount as N).mul(0.75)));
+    const lights = new THREE.InstancedMesh(geo, m, at.length / 4); lights.frustumCulled = false; lights.name = 'village lights';
+    const I = new THREE.Matrix4(); for (let i = 0; i < lights.count; i++) lights.setMatrixAt(i, I);
+    view.world.add(lights);
+  }
+
+  return {
+    async init() {
+      if (!baked.levels) baked = await loadTerrain(road); // given the placeholder: works, but the roadside will not quite meet the ground
+      useBakedMaps(baked.levels);
+      mountains(); fjord(baked.levels[baked.levels.length - 1]); villages();
     },
     update() {},
   };
