@@ -36,7 +36,7 @@ test('the scripted driver finishes cleanly, in time and fast', () => {
   assert.ok(clean.finished);
   assert.equal(clean.counts.crash ?? 0, 0);
   assert.equal(clean.counts.scrape ?? 0, 0);
-  assert.ok(clean.time > 180 && clean.time < 285, `time ${clean.time}`);
+  assert.ok(clean.time > 165 && clean.time < 285, `time ${clean.time}`);
   assert.ok(clean.top * 3.6 >= 115, `top ${clean.top * 3.6}`);
   for (const sec of clean.sections.slice(1)) assert.ok(sec.min * 3.6 >= 45, `min ${sec.min * 3.6}`);
   assert.equal(clean.counts.section, 4);
@@ -289,7 +289,7 @@ test('stays finite and in bounds under random and broken inputs', () => {
     const wild: Bot = (st) => {
       for (const [k, v] of Object.entries(st)) if (typeof v === 'number') assert.ok(Number.isFinite(v), `${k} at ${st.s}`);
       const lim = Math.max(road.edge(st.s, -1).offset, road.edge(st.s, 1).offset) + 1;
-      assert.ok(Math.abs(st.d) <= lim && st.s >= 0 && st.s <= road.length && st.speed >= 0 && st.speed < 45, `s ${st.s} d ${st.d} v ${st.speed}`);
+      assert.ok(Math.abs(st.d) <= lim && st.s >= 0 && st.s <= road.length && st.speed >= 0 && st.speed < 60, `s ${st.s} d ${st.d} v ${st.speed}`);
       assert.ok(st.wobble >= 0 && st.wobble <= 1 && Math.abs(st.lean) <= 1 && st.multiplier >= 1 && st.multiplier <= 5 && st.score >= last);
       last = st.score;
       if (n++ % (2 + seed * 3) === 0) { i.steer = r() < 0.02 ? NaN : r() * 3 - 1.5; i.tuck = r() < 0.7 ? 1 : 0; i.brake = r() < 0.1 ? 1 : 0; i.slide = r() < 0.08; }
@@ -374,4 +374,16 @@ test('holding a drift well past the end of a hairpin stays on the asphalt', () =
     const r = play(c.start - 20, kmh, (st) => (st.s < c.end + 25 ? { slide: st.s > c.start - 5, steer: st.s > c.start - 5 ? c.dir : 0 } : null));
     assert.ok(!r.cause && r.st.d * c.dir < T.edge.gravelFrom, `${kmh}: ${r.st.d * c.dir} m inside`);
   }
+});
+test('momentum: fast clean riding opens the top level, which is faster; braking or a wall closes it', () => {
+  const fly = (rush: boolean) => play(4650, 135, (st, t) => { if (!rush) st.momentum = 0; return t < 4 ? autopilot(st, road, none()) : null; }, { momentum: 0.97 });
+  const on = fly(true), off = fly(false);
+  assert.ok(on.log.some((e) => e.type === 'boost' && e.phase === 3) && on.st.rush > 0.9);
+  assert.ok(on.st.speed > off.st.speed + 2 && off.st.rush === 0, `${on.st.speed} ${off.st.speed}`);
+  const braked = play(4650, 135, (st, t) => (t < 3.5 ? { steer: steerWell(st), brake: t > 0.5 ? 1 : 0 } : null), { momentum: 0.999 });
+  assert.ok(braked.st.rush < 0.1, `${braked.st.rush}`);
+  const crash = play(2720, 110, () => ({ steer: -1 }), { momentum: 0.9 }); assert.ok(crash.cause && crash.st.momentum === 0);
+});
+test('nobody passes the top speed', () => {
+  assert.ok(play(4700, 200, (st, t) => (t < 5 ? { tuck: 1, steer: steerWell(st) } : null), { momentum: 1 }).st.speed <= T.momentum.topSpeed + 1e-6);
 });

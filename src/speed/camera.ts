@@ -16,7 +16,7 @@ export function createCamera(view: View, road: RoadQuery, settings: Settings): S
     const next = road.sample(ride.s + clamp(v * 1.1, 8, 34));
     const bend = clamp(next.curvature * 60, -1, 1);
     const k = fresh ? 1e6 : 1;
-    height = ease(height, lerp(1.62, 1.12, fast) - 0.18 * ride.tuck, 2.5 * k, dt || 1e-3);
+    height = ease(height, lerp(1.62, 1.12, fast) - 0.18 * ride.tuck - 0.14 * ride.rush, 2.5 * k, dt || 1e-3);
     drift = ease(drift, ride.slide, 5 * k, dt || 1e-3); // drifts swing wide of the camera, so it drops back to keep the board in view
     side = ease(side, -bend * 0.7, 1.6 * k, dt || 1e-3);
     aheadD = ease(aheadD, ride.d * 0.5, 3 * k, dt || 1e-3);
@@ -24,11 +24,11 @@ export function createCamera(view: View, road: RoadQuery, settings: Settings): S
     // Surges: the rider pulls away from the camera, which then catches up like something on a spring.
     if (fresh) { lag = lagV = jolt = 0; lastV = v; }
     const pull = dt > 0 ? clamp((v - lastV) / dt, -12, 12) : 0; lastV = v;
-    for (const e of events) if (e.type === 'boost') { jolt = Math.max(jolt, e.phase === 1 ? 1 : 0.55); lagV += (e.phase === 1 ? 3.2 : 1.6) * S.fov; }
-    if (dt > 0) { lagV += (30 * (pull * 0.07 * S.fov - lag) - 7.5 * lagV) * dt; lag = clamp(lag + lagV * dt, -0.7, 1.3); jolt *= Math.exp(-3.2 * dt); }
+    for (const e of events) if (e.type === 'boost') { jolt = Math.max(jolt, [1, 0.55, 1.5][e.phase - 1]); lagV += [3.2, 1.6, 5][e.phase - 1] * S.fov; }
+    if (dt > 0) { lagV += (30 * (pull * 0.07 * S.fov - lag) - 7.5 * lagV) * dt; lag = clamp(lag + lagV * dt, -0.7, 1.6); jolt *= Math.exp(-3.2 * dt); }
     tele = ease(tele, ride.boost, (ride.boost > tele ? 7 : 1.6) * k, dt || 1e-3);
     // The view widens with speed and again with boost; the camera moves in to match, so the rider keeps their size.
-    const want = lerp(70, 70 + 28 * S.fov, fast) + 13 * S.fov * tele;
+    const want = lerp(70, 70 + 28 * S.fov, fast) + S.fov * (12 * tele + 9 * ride.rush);
     hfov += fresh ? want - hfov : clamp(want - hfov, -16 * dt, 60 * dt);
     const half = Math.tan(hfov * Math.PI / 360), dist = 3.9 * Math.tan(35 * Math.PI / 180) / half + 0.35 + 1.1 * drift + lag;
 
@@ -49,7 +49,7 @@ export function createCamera(view: View, road: RoadQuery, settings: Settings): S
 
     roll = ease(roll, -(ride.lean * 0.13 + bend * 0.035) * fast * S.roll, 5 * k, dt || 1e-3);
     // Road buzz grows with speed; a boost lands as one firm jolt that dies away.
-    const a = 0.005 * S.shake * (fast * fast * 0.8 + ride.slide * 0.35 + tele * 0.45 + jolt * 2.2 + ride.wobble * 0.5);
+    const a = 0.005 * S.shake * (fast * fast * 0.8 + ride.slide * 0.35 + tele * 0.45 + ride.rush * 0.5 + jolt * 2.2 + ride.wobble * 0.5);
     cam.rotateZ(roll + a * noise3(time * 17, 1, 0)); cam.rotateX(a * noise3(time * 23, 2, 0)); cam.rotateY(a * 0.7 * noise3(time * 19, 3, 0));
     const vfov = 2 * Math.atan(half / Math.max(cam.aspect, 1.2)) * 180 / Math.PI;
     if (Math.abs(vfov - cam.fov) > 1e-4) { cam.fov = vfov; cam.updateProjectionMatrix(); }

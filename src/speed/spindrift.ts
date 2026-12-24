@@ -33,8 +33,8 @@ export function createSpindrift(view: View, settings: Settings): System {
       const o = view.world.position, v = ride.speed, f = ride.forward; cam.copy(view.camera.position);
       // Position in the world, plus a breeze off the fjord.
       shift.value.set(part((cam.x - o.x + time * 2.2) / BOX.x), part((cam.y + time * 0.5) / BOX.y), part((cam.z - o.z - time * 0.8) / BOX.z));
-      const long = Math.max(v, 1) * 0.020 * (1 + 0.8 * ride.boost); streak.value.set(-f.x * long, -f.y * long, -f.z * long);
-      amount.value = Math.min(1, Math.max(0, (v - 9) / 24)) * Math.min(1.12, settings.values.blur + 0.12) * (1 - 0.75 * cover(ride.s)) * (0.75 + 0.35 * ride.boost);
+      const long = Math.max(v, 1) * 0.020 * (1 + 0.8 * ride.boost + 0.6 * ride.rush); streak.value.set(-f.x * long, -f.y * long, -f.z * long);
+      amount.value = Math.min(1, Math.max(0, (v - 9) / 24)) * Math.min(1.12, settings.values.blur + 0.12) * (1 - 0.75 * cover(ride.s)) * (0.75 + 0.25 * ride.boost + 0.2 * ride.rush);
     },
     dispose() { mesh.removeFromParent(); g.dispose(); m.dispose(); },
   };

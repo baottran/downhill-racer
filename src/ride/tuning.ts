@@ -121,6 +121,32 @@ export const TUNING = {
     grip: 0.12,
   },
 
+  /** Momentum: the level above boost. Fills while riding fast and clean; when full, the top level opens. */
+  momentum: {
+    /** Seconds to fill at `fast` (nothing at `from`), and drifting round a bend. A near miss adds a lump. */
+    from: kmh(100),
+    fast: kmh(145),
+    fillFast: 10,
+    fillDrift: 5,
+    nearMiss: 0.12,
+    /** Lost per second: braking, riding below `slow`, touching an edge. A hard hit takes a lump. */
+    slow: kmh(70),
+    loseBrake: 0.5,
+    loseSlow: 0.15,
+    loseScrape: 0.6,
+    loseImpact: 0.4,
+    /** The top level closes below this, so one touch of the brake does not end it. */
+    keep: 0.45,
+    inTime: 0.5,
+    outTime: 1.2,
+    /** At the top level: push in g, share of air drag removed, share of extra grip. */
+    push: 0.16,
+    lessDrag: 0.3,
+    grip: 0.2,
+    /** Nobody goes faster than this. */
+    topSpeed: kmh(205),
+  },
+
   wobble: {
     /** Off for now: it got in the way of the fun. Everything below still works if this is switched back on. */
     enabled: false,

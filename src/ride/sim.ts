@@ -40,7 +40,7 @@ export function respawnPoint(road: RoadQuery, s: number): { s: number; speed: nu
 const freshMemory = () => ({
   lastSteer: 0, jerk: 0, warned: false,
   pushTime: 0, pushGap: 0,
-  slideHeld: false, slideLean: 0, slideTime: 0, slideClean: true, slideEntry: 0, slideBend: 0, hand: 0, burst: 0, waiting: 0, nearWait: 0, flight: 0, slideCorner: -1, tuckLock: 0,
+  slideHeld: false, slideLean: 0, slideTime: 0, slideClean: true, slideEntry: 0, slideBend: 0, hand: 0, rushing: false, burst: 0, waiting: 0, nearWait: 0, flight: 0, slideCorner: -1, tuckLock: 0,
   touching: 0, load: 0, near: [0, 0], nearLock: [-1, -1], sinceTouch: 9,
   crashSpeed: 0, finishSpeed: 0, respawned: false,
 });
@@ -69,7 +69,7 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
   function crash(cause: 'wobble' | 'edge' | 'drop' | 'spin', emit: (e: GameEvent) => void) {
     if (st.mode !== 'riding') return;
     if (st.slideDir) { st.slideDir = 0; emit({ type: 'slideEnd', duration: m.slideTime, quality: 0 }); }
-    st.mode = 'crashed'; st.crashTime = 0; st.multiplier = 1; st.push = 0; st.boost = 0; m.crashSpeed = st.speed;
+    st.mode = 'crashed'; st.crashTime = 0; st.multiplier = 1; st.push = 0; st.boost = 0; st.momentum = 0; m.rushing = false; m.crashSpeed = st.speed;
     emit({ type: 'crash', cause });
   }
 
@@ -86,7 +86,7 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
     st.yaw = lerp(st.yaw, 0, Math.min(1, 5 * dt));
     st.lean = toward(st.lean, 0, 3 * dt); st.tuck = toward(st.tuck, 0, 3 * dt); st.slide = toward(st.slide, 0, 3 * dt);
     st.wobble = toward(st.wobble, 0, 2 * dt); st.grip = toward(st.grip, 0, 4 * dt);
-    st.slideAngle = toward(st.slideAngle, 0, 4 * dt); st.push = 0; st.boost = toward(st.boost, 0, dt);
+    st.slideAngle = toward(st.slideAngle, 0, 4 * dt); st.push = 0; st.boost = toward(st.boost, 0, dt); st.rush = toward(st.rush, 0, 2 * dt); st.momentum = toward(st.momentum, 0, dt);
     st.s = Math.min(road.length, st.s + st.speed * dt);
     deriveWorld(st, road);
   }
@@ -111,6 +111,18 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
     if (was < B.flightAfter && m.flight >= B.flightAfter) emit({ type: 'boost', phase: 2, power: B.flightLevel });
     const want = st.slideDir ? 0 : m.burst > 0 ? 1 : m.flight >= B.flightAfter ? B.flightLevel : 0;
     st.boost = toward(st.boost, want, dt / (want > st.boost ? B.inTime : B.outTime));
+  }
+
+  function updateMomentum(dt: number, emit: (e: GameEvent) => void) {
+    const M = T.momentum, v = st.speed;
+    let rate = st.slideDir ? (m.slideBend > 0.2 ? 1 / M.fillDrift : 0) : clamp((v - M.from) / (M.fast - M.from), 0, 1.3) / M.fillFast;
+    if (st.brake > 0.1) rate = -M.loseBrake * st.brake;
+    if (v < M.slow && !st.slideDir) rate = -M.loseSlow;
+    if (m.touching > 0) rate = -M.loseScrape;
+    st.momentum = clamp(st.momentum + rate * dt, 0, 1);
+    if (!m.rushing && st.momentum >= 1) { m.rushing = true; emit({ type: 'boost', phase: 3, power: 1 }); }
+    if (st.momentum < M.keep) m.rushing = false;
+    st.rush = toward(st.rush, m.rushing ? 1 : 0, dt / (m.rushing ? M.inTime : M.outTime));
   }
 
   function startSlide(steer: number, emit: (e: GameEvent) => void) {
@@ -203,7 +215,7 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
         loseFlow(T.score.loseScrape * dt);
         if (hard) {
           emit({ type: 'impact', side, edge: e.type, force: clamp(vn / c.crash, 0, 1) });
-          loseFlow(T.score.loseImpact); st.wobble = Math.min(0.95, st.wobble + T.wobble.impact);
+          loseFlow(T.score.loseImpact); st.momentum = Math.max(0, st.momentum - T.momentum.loseImpact); st.wobble = Math.min(0.95, st.wobble + T.wobble.impact);
         }
         if (vn >= c.crash * soft || m.load >= E.loadCrash) { crash('edge', emit); return; }
       } else updateNearMiss(dt, side, i, e.type, -over, emit);
@@ -219,7 +231,7 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
     m.near[i] = 0; m.nearLock[i] = st.s + N.nearEvery;
     if (st.s > run.banked - 1) st.score += N.nearMiss * st.multiplier;
     emit({ type: 'nearMiss', side, edge, clearance: gap });
-    m.nearWait = T.boost.nearWait;
+    m.nearWait = T.boost.nearWait; st.momentum = Math.min(1, st.momentum + T.momentum.nearMiss);
   }
 
   function updateScore(dt: number) {
@@ -252,7 +264,7 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
     st.brake = toward(st.brake, wantBrake, dt / T.brakeTime);
     st.tuck = toward(st.tuck, st.slideDir || m.tuckLock > 0 || wantBrake > 0.1 || st.push > 0 ? 0 : num(input.tuck, 0, 1), dt / T.tuckTime);
 
-    updateBoost(dt, emit);
+    updateBoost(dt, emit); updateMomentum(dt, emit);
 
     // Lean, then the sideways force it can hold.
     const Q = T.steer, quick = smoothstep(Q.slowSpeed, Q.fastSpeed, v);
@@ -260,7 +272,7 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
     st.lean = toward(st.lean, steer, (dt / lerp(Q.leanTimeSlow, Q.leanTimeFast, quick)) * (back ? Q.returnBoost : 1));
     const outside = st.d < 0 ? -1 : 1, edge = road.edge(st.s, outside);
     const gravel = edge.type === 'verge' ? clamp((Math.abs(st.d) - T.edge.gravelFrom) / (edge.offset - T.edge.gravelFrom), 0, 1) : 0;
-    const cap = (gripLimit(st) + T.slide.handGrip * G * m.hand * st.slide) * (1 + T.boost.grip * st.boost) * lerp(1, T.edge.gravelGrip, Math.min(1, gravel * 3));
+    const cap = (gripLimit(st) + T.slide.handGrip * G * m.hand * st.slide) * (1 + T.boost.grip * st.boost + T.momentum.grip * st.rush) * lerp(1, T.edge.gravelGrip, Math.min(1, gravel * 3));
     const need = p.curvature * v * v;
     const align = -Math.sin(st.yaw) * v * lerp(Q.alignFree, Q.alignSteering, Math.abs(steer));
     const h = handling(st), S = T.slide, inBend = smoothstep(0, S.bendLoad, (need * m.slideLean) / G);
@@ -285,15 +297,16 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
 
     // Speed.
     const A = T.area, area = lerp(lerp(lerp(A.upright, A.brake, st.brake), A.tuck, st.tuck), A.slide, st.slide);
-    let a = (T.pull * G * p.grade) / Math.hypot(1, p.grade) - T.rolling * T.pull * G - T.airFactor * area * (1 - T.boost.lessDrag * st.boost) * v * v + kick;
+    let a = (T.pull * G * p.grade) / Math.hypot(1, p.grade) - T.rolling * T.pull * G - T.airFactor * area * (1 - T.boost.lessDrag * st.boost) * (1 - T.momentum.lessDrag * st.rush) * v * v + kick;
     a += G * st.boost * (m.burst > 0 ? T.boost.push : T.boost.flightPush);
+    a += G * T.momentum.push * st.rush * (1 - st.brake) * (1 - st.slide);
     a -= T.cornerScrub * G * (lat / G) ** 2 * (1 - st.slide);
     a -= T.brake.slowing * G * st.brake * smoothstep(0, T.brake.fadeSpeed, v);
     // A drift round a bend keeps its speed. Across a straight it scrubs, and so does going too fast even for a drift.
     const over = clamp(Math.abs(need) / cap - 1, 0, 1);
     a -= G * st.slide * (lerp(T.slide.slowStraight, T.slide.slowBend, inBend) + T.slide.overspeed * smoothstep(0, 0.4, over) + T.slide.handSlow * m.hand);
     a -= T.edge.gravelSlowing * G * gravel * smoothstep(0, 8, v);
-    st.speed = Math.max(0, v + a * dt);
+    st.speed = clamp(v + a * dt, 0, Math.max(v - 2 * dt, T.momentum.topSpeed));
 
     // Move.
     const lims: [number, number] = [road.edge(st.s, -1).offset - T.edge.body, road.edge(st.s, 1).offset - T.edge.body];

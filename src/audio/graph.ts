@@ -159,7 +159,9 @@ export class SoundGraph {
       case 'scrape': this.rub = RUB[e.edge]; this.rubForce = e.force; this.rubSide = e.side; this.lastRub = t; break;
       case 'impact': this.impact(e.edge, 0.45 + 0.55 * clamp(e.force, 0, 1), e.side * 0.5, t); break;
       case 'nearMiss': this.hits.play(t, NEAR, 0.4 + 0.4 * u, e.side * 0.9, 1.15 - 0.4 * clamp(e.clearance, 0, 1)); break;
-      case 'boost': this.hits.play(t, SURGE, e.phase === 1 ? 0.55 + 0.35 * e.power : 0.4, 0, e.phase === 1 ? 1 : 0.8); break;
+      case 'boost':
+        if (e.phase === 3) { this.hits.play(t, SURGE, 1, 0, 0.7); this.hits.play(t + 0.08, SURGE, 0.6, 0, 1.5); this.hits.play(t + 0.1, BELL, 0.6, 0, 0.5); break; }
+        this.hits.play(t, SURGE, e.phase === 1 ? 0.55 + 0.35 * e.power : 0.4, 0, e.phase === 1 ? 1 : 0.8); break;
       case 'wobbleWarning': this.hits.play(t, CLACK, 0.8, -0.2); this.hits.play(t + 0.07, CLACK, 0.8, 0.2, 1.12); break;
       case 'crash':
         this.impact(e.cause === 'edge' ? 'rock' : 'drop', e.cause === 'drop' ? 0.4 : 1, 0, t);

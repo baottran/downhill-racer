@@ -14,6 +14,7 @@ import { loadTerrain } from './landscape/terrain.ts';
 import { createLandscape } from './landscape/index.ts';
 import { createCorridor } from './corridor/index.ts';
 import { createCamera } from './speed/camera.ts';
+import { createTrails } from './speed/trails.ts';
 import { createSpindrift } from './speed/spindrift.ts';
 import { createAudio } from './audio/index.ts';
 import { createUi } from './ui/index.ts';
@@ -30,7 +31,7 @@ async function start() {
   const terrain = await loadTerrain(road), sim = createRideSim(road), ui = createUi(app, road);
   const replay = q.has('replay') ? new Replay(await (await fetch('/data/replay.json')).json(), road) : null;
   // The camera goes first: it also keeps the world centred on the rider.
-  const systems: System[] = [createCamera(view, road, settings), createLandscape(view, road, terrain), createCorridor(view, road, terrain), createRider(view, road), createSpindrift(view, settings), createAudio(settings, road), ui];
+  const systems: System[] = [createCamera(view, road, settings), createLandscape(view, road, terrain), createCorridor(view, road, terrain), createRider(view, road), createSpindrift(view, settings), createTrails(view), createAudio(settings, road), ui];
   for (const s of systems) await s.init?.();
   if (q.get('hud') === '0') app.classList.add('clean');
 

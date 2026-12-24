@@ -89,6 +89,9 @@ export interface RideState {
   slideAngle: number;
   /** 0-1. Lit by leaving a drift, a near miss, or holding a tuck. */
   boost: number;
+  /** 0-1. Fills with fast, clean riding. Full opens the top level, `rush`, which lasts until momentum runs low. */
+  momentum: number;
+  rush: number;
   push: number;      // 0-1 phase of a push-off kick, 0 when not pushing
   wobble: number;    // 0-1, crash follows 1
   grip: number;      // share of available grip in use, 0-1+
@@ -111,8 +114,8 @@ export type GameEvent =
   | { type: 'scrape'; side: -1 | 1; edge: EdgeType; force: number }  // sent every step while touching
   | { type: 'impact'; side: -1 | 1; edge: EdgeType; force: number }
   | { type: 'nearMiss'; side: -1 | 1; edge: EdgeType; clearance: number }
-  /** 1: a burst out of a drift or near miss. 2: a held tuck reaching full flight. */
-  | { type: 'boost'; phase: 1 | 2; power: number }
+  /** 1: a burst out of a drift or near miss. 2: a held tuck reaching full flight. 3: momentum full, the top level opens. */
+  | { type: 'boost'; phase: 1 | 2 | 3; power: number }
   | { type: 'wobbleWarning' }
   | { type: 'crash'; cause: 'wobble' | 'edge' | 'drop' | 'spin' }
   | { type: 'respawn' }

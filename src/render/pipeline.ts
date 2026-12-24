@@ -57,7 +57,7 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
   const color = scenePass.getTextureNode('output'), depth = scenePass.getTextureNode('depth'), vel = scenePass.getTextureNode('velocity');
   const shutter = uniform(0.5);
   // Speed at the edges: 0 below about 45 km/h, 1 at full pace. `travel` moves the streaks by distance ridden.
-  const rush = uniform(0), flare = uniform(0), travel = uniform(0), aspect = uniform(16 / 9);
+  const rush = uniform(0), flare = uniform(0), surge = uniform(0), travel = uniform(0), aspect = uniform(16 / 9);
   const fromEye: N = (uv() as N).sub(vec2(0.5, 0.47));
   const rim: N = smoothstep(0.24, 0.62, fromEye.mul(vec2(1, 0.8)).length());
   let node: N = color;
@@ -115,7 +115,7 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
   // Grade: firmer contrast and richer colour than the neutral tone curve, with cool shadows.
   const curve = mix(toned, toned.mul(toned).mul(vec3(3).sub(toned.mul(2))), 0.5);
   const grey = (curve as N).dot(vec3(0.2126, 0.7152, 0.0722));
-  const graded = mix(vec3(grey), curve, 1.22).add(vec3(-0.006, 0.0, 0.012).mul(float(1).sub(grey)));
+  const graded = mix(vec3(grey), curve, (surge as N).mul(0.13).add(1.22)).add(vec3(-0.006, 0.0, 0.012).mul(float(1).sub(grey)));
   pipeline.outputNode = vec4(graded.clamp(0, 1).add(grain), 1); // dither last
 
   const origin = atmo.origin.value;
@@ -137,10 +137,11 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
       sun.position.copy(sun.target.position).add(new THREE.Vector3(0.62, 0.42, -0.78).multiplyScalar(38));
       exposure.value = a.exposure;
       const pace = Math.min(1, Math.max(0, (ride.speed - 12) / 25));
-      rush.value = pace * pace * (3 - 2 * pace) * Math.min(1.3, settings.values.blur) * (ride.mode === 'riding' ? 1 : 0.3);
-      flare.value += (ride.boost * Math.min(1, settings.values.blur) - flare.value) * 0.2;
+      rush.value = pace * pace * (3 - 2 * pace) * Math.min(1.3, settings.values.blur) * (ride.mode === 'riding' ? 1 : 0.3) * (1 + 0.45 * ride.rush);
+      surge.value = ride.rush * Math.min(1, settings.values.blur);
+      flare.value += (Math.min(1, ride.boost + 0.35 * ride.rush) * Math.min(1, settings.values.blur) - flare.value) * 0.2;
       travel.value = ride.s % 5000;
-      edge.value = 0.18 + 0.30 * pace;
+      edge.value = 0.18 + 0.30 * pace + 0.14 * ride.rush;
     },
     resize(w, h) {
       renderer.setPixelRatio(Math.min(devicePixelRatio, 2560 / Math.max(w, 1)));

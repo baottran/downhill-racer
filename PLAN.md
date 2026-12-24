@@ -34,6 +34,8 @@ Assumed: keyboard and gamepad, single player, best score saved in the browser.
 
 - **Boost, two phases:** leaving a drift fires a burst once the bend opens (longer drift, longer burst; a near miss gives a short one).
   Holding the tuck for 1.5 s above 95 km/h reaches full flight until you leave it. Touching anything or braking ends both. Numbers in `tuning.ts`.
+- **Momentum, the level above boost:** fills with fast clean riding, drifts and near misses. Full opens the top level (more push, less drag, more grip, up to
+  205 km/h; ice-blue speed, air trails, wider view). Braking, riding slowly or touching an edge drains it, and it closes below 45%, so it is won and lost several times a run.
 - **Core decision:** how late to leave the tuck, and how fast to enter the drift, for the next corner.
 - **Also:** R restarts instantly, Esc pauses, gamepad equivalents. Lean ramps in over 0.15-0.25 s* on keyboard. First-run prompts teach each move.
 - **Downhill pull:** 2.5 times* real gravity along the slope. With real gravity a full tuck on a 9% road tops out near 81 km/h, too slow for this run.
@@ -150,7 +152,8 @@ screen, download under 25 MB, playable within 8 s, no frame over 33 ms after the
 plays it, then finish the stretch for Gate 2. Measured at 1440p in headless Chrome: 9-10 ms GPU median at five spots,
 steady 60 fps over a 25 s live ride, production build 7.7 MB.
 Known issues: near-black rock face near s=2200 and the first hairpin; jagged lip behind the first hairpin (s=3520);
-355 draw calls at the summit (target 300); no menus, settings screen, score display or finish line yet.
+400 draw calls at the summit (target 300); no title screen, controls help, settings screen, score display, best time or visible finish line yet.
+Since play-testing: drift, two-phase boost, momentum level, galleries. A clean scripted run is now about 3:02, top 185 km/h; GPU median 10-12 ms.
 
 **Phase 0A: contract (main session, serial).** Git, project setup, renderer stress test,
 shared contract, road spline and corridor table, screenshot script.
