@@ -144,6 +144,12 @@ screen, download under 25 MB, playable within 8 s, no frame over 33 ms after the
 
 ## Build phases and subagents
 
+**Status, 2026-12-24:** phases 0A and 0B are done and merged; the 10-second stretch is started. Next: Gate 1, the user
+plays it, then finish the stretch for Gate 2. Measured at 1440p in headless Chrome: 9-10 ms GPU median at five spots,
+steady 60 fps over a 25 s live ride, production build 7.7 MB.
+Known issues: near-black rock face near s=2200 and the first hairpin; jagged lip behind the first hairpin (s=3520);
+355 draw calls at the summit (target 300); no menus, settings screen, score display or finish line yet.
+
 **Phase 0A: contract (main session, serial).** Git, project setup, renderer stress test,
 shared contract, road spline and corridor table, screenshot script.
 

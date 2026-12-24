@@ -4,7 +4,7 @@ import { attribute, float, normalMap, positionWorld, cameraPosition, texture, ve
 import type { EdgeType, RoadQuery, System, TerrainQuery } from '../core/types.ts';
 import type { View } from '../render/pipeline.ts';
 import { atmo, skyBase, worldPos } from '../render/sky.ts';
-import { groundColor } from '../landscape/ground.ts';
+import { groundColor, mountainShadow, skyVisibility } from '../landscape/ground.ts';
 import { clamp, fbm, lerp, noise3, rng, smoothstep as ss } from '../core/noise.ts';
 import { HALF_WIDTH } from '../core/road.ts';
 import { asphaltTextures } from './asphalt.ts';
@@ -93,6 +93,7 @@ export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuer
     const damp = smoothstep(0.12, 0.45, mx_noise_float(vec3(p.x.mul(0.5), p.y.mul(0.05), p.z.mul(0.5)))).mul(k.x);
     m.colorNode = mix(groundColor(k.x, k.y).mul(shade).mul(float(1).sub(damp.mul(0.45))), gravel, k.z);
     m.roughnessNode = mix(float(1), float(0.45), damp);
+    (m as N).receivedShadowNode = mountainShadow; m.aoNode = mix(float(1), skyVisibility, 0.55); // same baked light as the terrain it meets
     return m;
   }
 
@@ -149,15 +150,15 @@ export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuer
               const push = rock * amp * (n * 1.1 + big * 1.4 - Math.max(0, rib) * 0.9 - ledge * 0.55 + 1.5) * side;
               const q = road.sample(s); w.x += q.right.x * push; w.z += q.right.z * push;
               y += (1 - rock) * amp * n * 0.45;
-              const t = ss(off + 5, ext, a); if (t > 0) y = lerp(y, terrain.height(w.x, w.z), t);
+              const t = ss(off + Math.min(5, (ext - off) * 0.15), ext, a); if (t > 0) y = lerp(y, terrain.height(w.x, w.z), t);
               if (c === cols - 1) y -= 1.2; // tuck the outer lip under the far terrain
             }
             out[0] = w.x; out[1] = y; out[2] = w.z;
           }, { aKind: { size: 3, fn: (r, c) => {
             const s = s0 + r, e: EdgeType = road.edge(s, side).type, b = dist(s, c) - road.edge(s, side).offset, rock = isRock(s, side);
             // Old snow lies in patches along the foot of the wall and on the outer verge.
-            const at = road.toWorld(s, side * dist(s, c)), drift = ss(-0.05, 0.3, noise3(at.x * 0.09, 3, at.z * 0.09)) * ss(-0.25, 0.1, b) * (1 - ss(0.35, 1.1, b));
-            return [rock * ss(0.05, 0.4, b), e === 'snow' ? 1.2 : lerp(-0.1, 0, ss(0, 6, b)) - rock * 0.05 + drift * 1.3 * (1 - s / road.length * 0.8), (e === 'snow' ? 1 - ss(-0.5, 0.1, b) : 1 - ss(0.2, 1.6, b)) * (1 - drift)];
+            const at = road.toWorld(s, side * dist(s, c)), drift = ss(-0.05, 0.3, noise3(at.x * 0.09, 3, at.z * 0.09)) * ss(-0.25, 0.1, b) * (1 - ss(0.12, 0.42, b));
+            return [rock * ss(0.05, 0.4, b), e === 'snow' ? 1.2 : lerp(-0.1, 0, ss(0, 6, b)) - rock * 0.05 + drift * 0.9 * (1 - s / road.length * 0.8), (e === 'snow' ? 1 - ss(-0.5, 0.1, b) : 1 - ss(0.2, 1.6, b)) * (1 - drift)];
           } } }, centre, side < 0), sideMat);
 
           // Rails: one strip per unbroken run inside this chunk.

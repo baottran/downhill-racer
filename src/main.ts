@@ -1,3 +1,4 @@
+import { GPUTimer } from 'three/webgpu';
 import { createRoad } from './core/road.ts';
 import { Settings } from './core/settings.ts';
 import { Input } from './core/input.ts';
@@ -9,7 +10,7 @@ import { createView } from './render/pipeline.ts';
 import { createRideSim, respawnPoint } from './ride/sim.ts';
 import { autopilot } from './ride/autopilot.ts';
 import { createRider } from './rider/index.ts';
-import { placeholderTerrain } from './landscape/terrain.ts';
+import { loadTerrain } from './landscape/terrain.ts';
 import { createLandscape } from './landscape/index.ts';
 import { createCorridor } from './corridor/index.ts';
 import { createCamera } from './speed/camera.ts';
@@ -19,19 +20,20 @@ import { createUi } from './ui/index.ts';
 // Debug options: ?s=2400 start there  &speed=30 rolling (m/s)  &auto=1 scripted driver  &replay=1 recorded run
 //   &shot=90 step exactly 90 frames, then hold still for a screenshot  &hud=0  &gl=1 WebGL2  &fx=ao,taau,blur,bloom
 const q = new URLSearchParams(location.search), num = (k: string, d: number) => (q.has(k) ? Number(q.get(k)) : d);
-const w = window as unknown as { __ready?: boolean; __info?: unknown };
+const w = window as unknown as { __ready?: boolean; __info?: unknown; __gpu?: number[] };
 const STEP = 1 / 120;
 
 async function start() {
   const app = document.getElementById('app')!, road = createRoad(), settings = new Settings(), input = new Input(), queue = new EventQueue();
   const view = await createView(app, settings, { webgl: q.get('gl') === '1', fx: q.get('fx') ?? undefined });
-  const terrain = placeholderTerrain(road), sim = createRideSim(road), ui = createUi(app, road);
+  const terrain = await loadTerrain(road), sim = createRideSim(road), ui = createUi(app, road);
   const replay = q.has('replay') ? new Replay(await (await fetch('/data/replay.json')).json(), road) : null;
   // The camera goes first: it also keeps the world centred on the rider.
   const systems: System[] = [createCamera(view, road, settings), createLandscape(view, road, terrain), createCorridor(view, road, terrain), createRider(view, road), createAudio(settings, road), ui];
   for (const s of systems) await s.init?.();
   if (q.get('hud') === '0') app.classList.add('clean');
 
+  const gpuTimer = q.has('gputime') ? new GPUTimer(view.renderer) : null; // used by tools/perf.mjs
   const prev: RideState = createRideState(), draw: RideState = createRideState();
   const startS = num('s', 0), startV = num('speed', 0), shot = num('shot', 0);
   let paused = false, hold = 0, time = 0, replayT = 0;
@@ -72,11 +74,13 @@ async function start() {
     const info: FrameInfo = { dt, time, ride: draw, events, paused };
     view.updateAtmosphere(draw.s / road.length, draw);
     for (const s of systems) s.update(info);
-    view.render(dt);
+    gpuTimer?.begin(); view.render(dt);
+    gpuTimer?.end().then((t) => { if (t) (w.__gpu ??= []).push(t.delta); });
+    if (gpuTimer) Object.assign(w.__info as object, { draws: view.renderer.info.render.drawCalls, triangles: view.renderer.info.render.triangles });
   }
 
-  jump(startS, startV, 'start');
   w.__info = { backend: (view.renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2' };
+  jump(startS, startV, 'start');
   document.getElementById('loading')?.remove();
   if (shot > 0) {
     // One exact step per drawn frame, whatever the machine's speed.

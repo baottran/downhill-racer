@@ -94,7 +94,7 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
   pipeline.outputColorTransform = false;
   const toned: N = (renderOutput(vec4(node.rgb.mul(exposure).mul(shade), 1)) as N).rgb;
   // Grade: firmer contrast and richer colour than the neutral tone curve, with cool shadows.
-  const curve = mix(toned, toned.mul(toned).mul(vec3(3).sub(toned.mul(2))), 0.62);
+  const curve = mix(toned, toned.mul(toned).mul(vec3(3).sub(toned.mul(2))), 0.5);
   const grey = (curve as N).dot(vec3(0.2126, 0.7152, 0.0722));
   const graded = mix(vec3(grey), curve, 1.22).add(vec3(-0.006, 0.0, 0.012).mul(float(1).sub(grey)));
   pipeline.outputNode = vec4(graded.clamp(0, 1).add(grain), 1); // dither last
