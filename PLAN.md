@@ -30,7 +30,7 @@ Assumed: keyboard and gamepad, single player, best score saved in the browser.
 | Tuck | W | Top speed | Weak cornering (0.6 g*) |
 | Carve | A/D, no W | Cornering (1.25 g*) | More air drag |
 | Air-brake | S | Firm slowing (0.5 g*) | Loses flow |
-| Drift | Space + A/D | Like drifting a car: tight corners (2.4 g*) with speed kept, flicks side to side, sparks | Scrubs speed on straights (0.3 g*) and when entering above about 95 km/h; never spins out |
+| Drift | Space + A/D | Like drifting a car: tight corners (3.3 g*) with speed kept, flicks side to side, sparks | Scrubs speed on straights (0.3 g*) and when entering above about 100 km/h. S while drifting is a handbrake: tighter line, some speed lost. Pulls you back in when you run wide, and slides along walls instead of crashing; never spins out |
 
 - **Boost, two phases:** leaving a drift fires a burst once the bend opens (longer drift, longer burst; a near miss gives a short one).
   Holding the tuck for 1.5 s above 95 km/h reaches full flight until you leave it. Touching anything or braking ends both. Numbers in `tuning.ts`.

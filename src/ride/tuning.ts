@@ -18,7 +18,7 @@ export const TUNING = {
   brakeTime: 0.22,
 
   /** Cornering limits, g. */
-  grip: { tuck: 0.6, carve: 1.25, brake: 1.1, slide: 2.4 },
+  grip: { tuck: 0.6, carve: 1.25, brake: 1.1, slide: 3.3 },
 
   steer: {
     /** Seconds from upright to full lean: quick when slow, weighty when fast. */
@@ -59,23 +59,38 @@ export const TUNING = {
     angleSteer: 0.2,
     /** While drifting the board follows this much of the bend by itself; steering tightens or widens the line
      *  with up to `authority` g. */
-    follow: 0.85,
-    authority: 0.9,
+    follow: 0.95,
+    authority: 1.2,
     /** Holding Space and the steering key right round a bend settles near the inside line instead of cutting onto the
      *  gravel: a push back out, up to insideHold g, growing between these distances (m) inside the centre line.
      *  It looks insideAhead seconds ahead. */
-    insideHold: 1.8,
+    insideHold: 2.3,
     insideFrom: 0.9,
     insideTo: 3.2,
     insideAhead: 0.45,
     insideSoon: 1.2,
+    /** The same on the outside: running wide pulls you back in, up to outsideHold g, between these distances (m). */
+    outsideHold: 1.6,
+    outsideFrom: 0.8,
+    outsideTo: 3.0,
+    /** The brake during a drift works like a handbrake: this much more grip and steering (g), for this much slowing (g). */
+    handGrip: 0.9,
+    handSteer: 0.5,
+    handSlow: 0.7,
+    handAngle: 0.2,
+    /** It fades out as you slow, so holding it never stops the drift. */
+    handFrom: kmh(66),
+    handFull: kmh(90),
+    /** Walls and rails while drifting: this many times harder to crash on, and this share of the usual speed loss. */
+    forgive: 4,
+    rubLoss: 0.4,
     /** Slowing in g: in a bend (next to nothing), and when drifting where there is no bend to drift round. */
     slowBend: 0.05,
     slowStraight: 0.3,
     /** Bend load, g, at which a drift counts as fully "in the bend". */
     bendLoad: 0.7,
     /** Too fast even for a drift: the wheels scrub, up to this many g, instead of sending you straight off. */
-    overspeed: 0.9,
+    overspeed: 2.2,
     /** No tuck for this long after a drift. */
     tuckDelay: 0.1,
   },

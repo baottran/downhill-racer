@@ -151,19 +151,27 @@ test('a slide at the right moment beats air-braking through a hairpin', () => {
   }
 });
 
-test('a flat-out hairpin entry needs the air-brake before the drift', () => {
-  const enter = (brake: boolean) => play(3490, 116, (st) => {
-    if (st.s < hairpin.start - 10) return { steer: steerWell(st), brake: brake && st.speed * 3.6 > 84 ? 1 : 0 };
-    return drifter(10)(st);
-  });
-  const flat = enter(false), braked = enter(true);
-  assert.ok(flat.has('scrape'), 'flat out should touch the outside');
-  assert.ok(!braked.cause && !braked.has('scrape'), 'braking first should be clean');
+/** Holds keys through a bend from `late` metres after its start. */
+const through = (c: typeof hairpin, kmh: number, late: number, keys: Partial<InputState>) => {
+  let wide = 0;
+  const r = play(c.start - 30, kmh, (st) => { wide = Math.max(wide, -st.d * c.dir); return st.s < c.end - 6 ? (st.s > c.start + late ? { ...keys, slide: true } : {}) : null; });
+  return { ...r, wide, out: r.st.speed * 3.6 };
+};
+test('a held drift never crashes in a hairpin, even flat out or started late', () => {
+  for (const c of road.corners.filter((q) => q.radius < 30)) for (const kmh of [80, 100, 120, 140]) for (const late of [-20, -5, 8, 15]) for (const steer of [0, c.dir]) for (const brake of [0, 1]) {
+    const r = through(c, kmh, late, { steer, brake });
+    assert.equal(r.cause, undefined, `${kmh} km/h, ${late} m, steer ${steer}, brake ${brake}`);
+    assert.ok(r.out > 55, `${kmh} km/h came out at ${r.out}`);
+  }
+});
+test('the brake during a drift tightens the line and costs speed', () => {
+  const free = through(hairpin, 125, 0, { steer: hairpin.dir }), hand = through(hairpin, 125, 0, { steer: hairpin.dir, brake: 1 });
+  assert.ok(hand.wide < free.wide - 0.8 && hand.out < free.out - 8, `${hand.wide} ${free.wide} ${hand.out} ${free.out}`);
 });
 
 test('a slide started too late runs wide', () => {
-  const wide = (from: number) => { let max = 0; play(3520, 85, (st) => { max = Math.max(max, -st.d * hairpin.dir); const on = st.s > from && st.speed > 15.5; return st.s < hairpin.end - 10 ? { steer: on ? hairpin.dir : steerWell(st), slide: on } : null; }); return max; };
-  assert.ok(wide(hairpin.start + 14) > wide(hairpin.start - 14) + 1.5, `${wide(hairpin.start + 14)} ${wide(hairpin.start - 14)}`);
+  const late = through(hairpin, 115, 14, { steer: hairpin.dir }).wide, early = through(hairpin, 115, -14, { steer: hairpin.dir }).wide;
+  assert.ok(late > early + 1.5, `${late} ${early}`);
 });
 
 test('every crash cause can happen', () => {
@@ -300,7 +308,7 @@ test('after the finish the clock stops and the rider rolls to rest on the road',
 });
 
 test('cornering limits match the plan', () => {
-  assert.deepEqual([T.grip.tuck, T.grip.carve, T.grip.slide], [0.6, 1.25, 2.4]);
+  assert.deepEqual([T.grip.tuck, T.grip.carve, T.grip.slide], [0.6, 1.25, 3.3]);
   // Full steer on a straight, measured as sideways acceleration.
   const r = play(STRAIGHT, 60, (_, t) => (t < 0.5 ? { steer: 1 } : null));
   assert.ok(r.st.speed * Math.sin(r.st.yaw) / (0.4 * G) > 0.6);
@@ -360,4 +368,10 @@ test('letting go of a drift mid-bend does not fire the burst until the road open
   const r = play(hairpin.start - 10, 80, (st) => { const on = st.s > hairpin.start - 4 && st.s < hairpin.start + 40; return st.s < hairpin.end ? { slide: on, steer: on ? hairpin.dir * 0.4 : steerWell(st) } : null; });
   const end = r.log.find((e) => e.type === 'slideEnd')!, fired = r.log.find((e) => e.type === 'boost');
   assert.ok(!fired || fired.t > end.t + 0.5, `${fired?.t} after ${end.t}`);
+});
+test('holding a drift well past the end of a hairpin stays on the asphalt', () => {
+  for (const c of road.corners.filter((q) => q.radius < 30)) for (const kmh of [80, 100, 120]) {
+    const r = play(c.start - 20, kmh, (st) => (st.s < c.end + 25 ? { slide: st.s > c.start - 5, steer: st.s > c.start - 5 ? c.dir : 0 } : null));
+    assert.ok(!r.cause && r.st.d * c.dir < T.edge.gravelFrom, `${kmh}: ${r.st.d * c.dir} m inside`);
+  }
 });
