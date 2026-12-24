@@ -1,6 +1,6 @@
 // Renderer, effect order and exposure. Only the main session adds or reorders passes.
 import * as THREE from 'three/webgpu';
-import { pass, mrt, output, normalView, velocity, vec2, vec4, float, uv, uniform, Fn, Loop, int, mix, screenCoordinate, fract, sin, dot, smoothstep,
+import { pass, mrt, output, normalView, velocity, vec2, vec3, vec4, float, uv, uniform, Fn, Loop, int, mix, screenCoordinate, fract, sin, dot, smoothstep,
   renderOutput, convertToTexture, packNormalToRGB, unpackRGBToNormal, sample, fog, normalWorldGeometry } from 'three/tsl';
 import { taau } from 'three/addons/tsl/display/TAAUNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
@@ -70,6 +70,9 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
       // Motion vectors are clip-space with y up: turn into a screen offset, then limit its length.
       const v: N = here.xy.mul(vec2(0.5, -0.5)).mul(shutter).toVar();
       v.mulAssign(float(0.075).div(v.length().max(0.075)));
+      // Reversed depth: distance is close to near / depth. Far ridges and sky stay sharp.
+      const away = float(0.1).div((depth.sample(u).r as N).max(1e-6));
+      v.mulAssign(smoothstep(170, 28, away));
       const jitter = fract(sin(dot(screenCoordinate.xy, vec2(12.9898, 78.233))).mul(43758.5453)).sub(0.5);
       const own = src.sample(u).rgb;
       const sum: N = vec4(own, 1).toVar();
@@ -89,7 +92,12 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
   const grain = fract(sin(dot(screenCoordinate.xy, vec2(39.3468, 11.135))).mul(24634.6345)).sub(0.5).div(255);
   const pipeline = new THREE.RenderPipeline(renderer);
   pipeline.outputColorTransform = false;
-  pipeline.outputNode = (renderOutput(vec4(node.rgb.mul(exposure).mul(shade), 1)) as N).add(grain); // dither last
+  const toned: N = (renderOutput(vec4(node.rgb.mul(exposure).mul(shade), 1)) as N).rgb;
+  // Grade: firmer contrast and richer colour than the neutral tone curve, with cool shadows.
+  const curve = mix(toned, toned.mul(toned).mul(vec3(3).sub(toned.mul(2))), 0.62);
+  const grey = (curve as N).dot(vec3(0.2126, 0.7152, 0.0722));
+  const graded = mix(vec3(grey), curve, 1.22).add(vec3(-0.006, 0.0, 0.012).mul(float(1).sub(grey)));
+  pipeline.outputNode = vec4(graded.clamp(0, 1).add(grain), 1); // dither last
 
   const origin = atmo.origin.value;
   const view: View = {
@@ -117,7 +125,7 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
     },
     render(dt) {
       // Same streak length at any frame rate: about half a 60 fps frame of travel, doubled for drama.
-      shutter.value = settings.values.blur * 1.1 * (1 / 60) / Math.max(dt, 1 / 240);
+      shutter.value = settings.values.blur * 0.95 * (1 / 60) / Math.max(dt, 1 / 240);
       pipeline.render();
     },
   };

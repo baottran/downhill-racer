@@ -1,6 +1,6 @@
 // Everything within reach of the road: asphalt, paint, rails, posts, rock, snowbanks.
 import * as THREE from 'three/webgpu';
-import { attribute, float, normalMap, positionWorld, cameraPosition, texture, vec2, vec3, mix, smoothstep, fract, max, normalWorld, normalize, reflect as reflectNode, mx_noise_float, fwidth, step } from 'three/tsl';
+import { attribute, float, normalMap, positionWorld, cameraPosition, texture, vec2, vec3, mix, smoothstep, fract, max, normalWorld, normalize, reflect as reflectNode, bumpMap, mx_noise_float, fwidth, step } from 'three/tsl';
 import type { EdgeType, RoadQuery, System, TerrainQuery } from '../core/types.ts';
 import type { View } from '../render/pipeline.ts';
 import { atmo, skyBase, worldPos } from '../render/sky.ts';
@@ -55,21 +55,22 @@ export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuer
     const patch = mx_noise_float(worldPos.mul(vec3(0.11, 0, 0.11))).mul(0.5).add(0.5);
     // Tyre tracks are polished darker and smoother.
     const track = smoothstep(0.55, 0.0, d.abs().sub(1.75).abs().sub(0.35).max(0));
-    const base = vec3(0.052, 0.056, 0.066).mul(fine.r.mul(1.5).add(0.25)).mul(patch.mul(0.45).add(0.78)).mul(track.mul(-0.16).add(1)).mul(wear.r.mul(1.0).add(0.0));
+    const base = vec3(0.050, 0.056, 0.070).mul(fine.r.mul(2.3).sub(0.08).max(0.12)).mul(patch.mul(0.45).add(0.78)).mul(track.mul(-0.16).add(1)).mul(wear.r.mul(1.0).add(0.0));
     const aa = fwidth(d).max(0.004);
     const line = (c: number, w: number): N => smoothstep(float(w / 2).add(aa), float(w / 2).sub(aa), d.sub(c).abs());
     const dashes = step(fract(s.div(12.5)), 0.32);
     const paint = max(max(line(-3.32, 0.12), line(3.32, 0.12)), line(0, 0.11).mul(dashes)).mul(smoothstep(0.16, 0.42, fine.r.mul(0.55).add(wear.g.mul(0.5))));
     // Meltwater: thin, dark and shiny, mostly near the edges.
-    const puddle = smoothstep(0.30, 0.52, mx_noise_float(worldPos.mul(vec3(0.16, 0, 0.16)).add(40)).add(smoothstep(1.2, 3.6, d.abs()).mul(0.22))).mul(smoothstep(0.75, 0.35, fine.r));
+    const wetN = mx_noise_float(worldPos.mul(vec3(0.34, 0, 0.34)).add(40)).mul(0.7).add(mx_noise_float(worldPos.mul(vec3(1.3, 0, 1.3))).mul(0.18)).add(mx_noise_float(worldPos.mul(vec3(0.03, 0, 0.03)).add(9)).mul(0.35));
+    const puddle = smoothstep(0.44, 0.56, wetN.add(smoothstep(2.0, 3.6, d.abs()).mul(0.16))).mul(smoothstep(0.8, 0.3, fine.r)).mul(0.9);
     m.colorNode = mix(mix(base, vec3(0.62, 0.64, 0.66), paint.mul(0.88)), base.mul(0.45), puddle);
     m.roughnessNode = mix(float(0.86).sub(track.mul(0.12)), float(0.16), puddle);
     const far = smoothstep(4, 45, (positionWorld as N).sub(cameraPosition).length());
-    m.normalNode = (normalMap as N)(texture(tex.normal, vec2(d, s).mul(0.5)), vec2(float(0.55).mul(float(1).sub(far)).mul(float(1).sub(puddle))));
+    m.normalNode = (normalMap as N)(texture(tex.normal, vec2(d, s).mul(0.5)), vec2(float(0.95).mul(float(1).sub(far)).mul(float(1).sub(puddle))));
     const eye = normalize((positionWorld as N).sub(cameraPosition)), r = reflect(eye, normalWorld);
     const fres = float(1).sub(max((normalWorld as N).dot(eye.negate()), 0)).pow(5);
     // Sky sheen: strong in puddles, faint at grazing angles everywhere.
-    m.emissiveNode = skyBase(vec3(r.x, r.y.abs(), r.z)).mul(fres.mul(mix(float(0.10), float(0.9), puddle)).add(puddle.mul(0.02)));
+    m.emissiveNode = skyBase(vec3(r.x, r.y.abs(), r.z)).mul(fres.mul(mix(float(0.14), float(0.8), puddle)).add(puddle.mul(0.02)));
     return m;
   }
 
@@ -78,7 +79,20 @@ export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuer
     const k: N = attribute('aKind', 'vec3'); // rockiness, snow bias, gravel
     const g = mx_noise_float(worldPos.mul(9)).mul(0.5).add(0.5), g2 = mx_noise_float(worldPos.mul(2.3)).mul(0.5).add(0.5);
     const gravel = mix(vec3(0.035, 0.036, 0.04), vec3(0.12, 0.115, 0.11), g.mul(0.6).add(g2.mul(0.4)));
-    m.colorNode = mix(groundColor(k.x, k.y), gravel, k.z);
+    // Broken rock: strata, cracks and facets as relief, fading out before it can shimmer.
+    const away = (positionWorld as N).sub(cameraPosition).length(), p = worldPos;
+    const tilt = p.y.add(p.x.mul(0.22)).add(p.z.mul(0.12));
+    const strata = mx_noise_float(vec3(p.x.mul(0.25), tilt.mul(2.1), p.z.mul(0.25)));
+    const blocks = mx_noise_float(p.mul(vec3(0.75, 1.1, 0.75)).add(strata)).abs().oneMinus(), chips = mx_noise_float(p.mul(vec3(3.1, 4.3, 3.1))).abs().oneMinus();
+    const crackLine = smoothstep(0.90, 0.985, blocks);
+    const relief = strata.mul(0.20).add(blocks.mul(0.42)).add(chips.mul(0.10)).sub(crackLine.mul(0.25));
+    const show = k.x.max(0.12).mul(smoothstep(140, 25, away));
+    m.normalNode = (bumpMap as N)(relief.mul(show), float(1.6));
+    const shade = mix(float(1), strata.mul(0.35).add(0.95).mul(float(1).sub(crackLine.mul(0.65))).mul(chips.mul(0.35).add(0.72)), k.x.mul(smoothstep(400, 60, away)));
+    // Damp streaks running down the face.
+    const damp = smoothstep(0.12, 0.45, mx_noise_float(vec3(p.x.mul(0.5), p.y.mul(0.05), p.z.mul(0.5)))).mul(k.x);
+    m.colorNode = mix(groundColor(k.x, k.y).mul(shade).mul(float(1).sub(damp.mul(0.45))), gravel, k.z);
+    m.roughnessNode = mix(float(1), float(0.45), damp);
     return m;
   }
 
@@ -124,12 +138,15 @@ export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuer
             const s = s0 + r, a = dist(s, c), d = side * a, off = road.edge(s, side).offset, ext = road.extent(s, side);
             road.toWorld(s, d, 0, w);
             let y = c === 0 ? w.y : road.shoulderHeight(clamp(s, 0, road.length), d) + (s < 0 || s > road.length ? w.y - road.toWorld(clamp(s, 0, road.length), d).y : 0);
-            const rock = isRock(s, side);
+            const rock = isRock(s, side), base = w.y;
             road.toWorld(s, d, 0, w);
             const beyond = a - off;
             if (beyond > 0) {
               const amp = Math.min(1, beyond / 1.2), n = fbm(w.x * 0.32, y * 0.32, w.z * 0.32, 4), big = noise3(w.x * 0.07, y * 0.07, w.z * 0.07);
-              const push = rock * amp * (n * 1.5 + big * 1.3 + 0.9) * side; // cracks and buttresses, leaning back from the road
+              // Buttresses, sharp ribs and stepped ledges, leaning back from the road.
+              const rib = 1 - Math.abs(noise3(w.x * 0.19 + 7, y * 0.05, w.z * 0.19)) * 2, up = (y - base) / 2.1 + big * 0.8;
+              const ledge = (up - Math.floor(up)) ** 3;
+              const push = rock * amp * (n * 1.1 + big * 1.4 - Math.max(0, rib) * 0.9 - ledge * 0.55 + 1.5) * side;
               const q = road.sample(s); w.x += q.right.x * push; w.z += q.right.z * push;
               y += (1 - rock) * amp * n * 0.45;
               const t = ss(off + 5, ext, a); if (t > 0) y = lerp(y, terrain.height(w.x, w.z), t);
@@ -138,7 +155,9 @@ export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuer
             out[0] = w.x; out[1] = y; out[2] = w.z;
           }, { aKind: { size: 3, fn: (r, c) => {
             const s = s0 + r, e: EdgeType = road.edge(s, side).type, b = dist(s, c) - road.edge(s, side).offset, rock = isRock(s, side);
-            return [rock, e === 'snow' ? 1.2 : lerp(-0.1, 0, ss(0, 6, b)) - rock * 0.15, e === 'snow' ? 1 - ss(-0.5, 0.1, b) : 1 - ss(0.2, 1.6, b)];
+            // Old snow lies in patches along the foot of the wall and on the outer verge.
+            const at = road.toWorld(s, side * dist(s, c)), drift = ss(-0.05, 0.3, noise3(at.x * 0.09, 3, at.z * 0.09)) * ss(-0.25, 0.1, b) * (1 - ss(0.35, 1.1, b));
+            return [rock * ss(0.05, 0.4, b), e === 'snow' ? 1.2 : lerp(-0.1, 0, ss(0, 6, b)) - rock * 0.05 + drift * 1.3 * (1 - s / road.length * 0.8), (e === 'snow' ? 1 - ss(-0.5, 0.1, b) : 1 - ss(0.2, 1.6, b)) * (1 - drift)];
           } } }, centre, side < 0), sideMat);
 
           // Rails: one strip per unbroken run inside this chunk.
@@ -160,7 +179,7 @@ export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuer
       };
       const instanced = (geo: THREE.BufferGeometry, mat: THREE.Material, list: THREE.Matrix4[]) => {
         // Split by distance along the road so off-screen groups are skipped.
-        const size = 160;
+        const size = 240;
         for (let i = 0; i < list.length; i += size) {
           const part = list.slice(i, i + size), c = new THREE.Vector3().setFromMatrixPosition(part[part.length >> 1]);
           const im = new THREE.InstancedMesh(geo, mat, part.length), local = new THREE.Matrix4();
@@ -194,6 +213,21 @@ export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuer
       const board = new THREE.MeshStandardNodeMaterial({ roughness: 0.7, side: THREE.DoubleSide });
       const bp: N = attribute('position', 'vec3'), arrow = step(fract(bp.x.sub(bp.y.abs().mul(0.9)).mul(2.1).negate()), 0.5);
       const bc = mix(vec3(0.03), vec3(0.95, 0.66, 0.06), arrow); board.colorNode = bc; board.emissiveNode = bc.mul((atmo.lamps as N).mul(0.8).add(0.1));
+      // Loose stones and lumps of old snow along both edges: small things passing close sell the speed.
+      const stones: THREE.Matrix4[] = [], lumps: THREE.Matrix4[] = [], spin = new THREE.Matrix4(), size = new THREE.Vector3();
+      for (let s = 2; s < road.length; s += 0.55) for (const side of [-1, 1] as const) {
+        const e = road.edge(s, side), at = road.toWorld(s, side * 4.4), dens = noise3(at.x * 0.06, 8, at.z * 0.06) * 0.5 + 0.5;
+        if (e.type === 'snow' || rnd() > 0.15 + dens * 0.6) continue;
+        const wall = e.type === 'rock', d = wall ? e.offset - 0.75 + rnd() ** 2 * 0.95 : HALF_WIDTH + 0.25 + rnd() * (e.offset - HALF_WIDTH + 0.6), r = 0.03 + rnd() ** 3 * (wall ? 0.3 : 0.12);
+        const snowy = rnd() < 0.3 * (1 - s / road.length) + 0.05;
+        size.set(r * (0.8 + rnd() * 0.7), r * (0.6 + rnd() * 0.4), r * (0.8 + rnd() * 0.7));
+        const m = place(s, side * d, 0).multiply(spin.makeRotationY(rnd() * 6.3)).scale(size); m.elements[13] = road.shoulderHeight(s, side * d) + r * 0.25;
+        (snowy ? lumps : stones).push(m);
+      }
+      const pebble = new THREE.IcosahedronGeometry(1, 1); { const p = pebble.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 1 + noise3(x * 1.7 + 4, y * 1.7, z * 1.7) * 0.45; p.setXYZ(i, x * k, y * k, z * k); } pebble.computeVertexNormals(); }
+      instanced(pebble, stone, stones);
+      const ice = new THREE.MeshStandardNodeMaterial({ roughness: 0.9 }); ice.colorNode = vec3(0.55, 0.63, 0.76);
+      instanced(pebble, ice, lumps);
       if (boards.length) instanced(new THREE.BoxGeometry(1.1, 0.5, 0.03), board, boards);
     },
     update() {},

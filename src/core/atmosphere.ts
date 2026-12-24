@@ -15,14 +15,14 @@ export const GLOW_DIR = normal(0.62, 0.05, -0.78);
 function normal(x: number, y: number, z: number): RGB { const l = Math.hypot(x, y, z); return [x / l, y / l, z / l]; }
 
 const KEYS: [number, AtmosphereValues][] = [
-  [0, { zenith: [0.10, 0.19, 0.42], horizon: [0.42, 0.50, 0.68], glow: [1.5, 0.62, 0.24], sunColor: [1, 0.55, 0.3], sunIntensity: 1.7,
-    skyLight: [0.42, 0.58, 1], groundLight: [0.2, 0.22, 0.3], ambient: 1.9, hazeDensity: 0.00020, exposure: 1.0, lamps: 0.25 }],
-  [0.4, { zenith: [0.055, 0.115, 0.30], horizon: [0.27, 0.35, 0.55], glow: [1.1, 0.42, 0.20], sunColor: [1, 0.48, 0.3], sunIntensity: 0.9,
-    skyLight: [0.36, 0.52, 1], groundLight: [0.14, 0.17, 0.26], ambient: 1.5, hazeDensity: 0.00024, exposure: 1.15, lamps: 0.55 }],
-  [0.75, { zenith: [0.028, 0.065, 0.19], horizon: [0.13, 0.20, 0.38], glow: [0.6, 0.22, 0.17], sunColor: [0.9, 0.5, 0.45], sunIntensity: 0.35,
-    skyLight: [0.30, 0.47, 1], groundLight: [0.08, 0.11, 0.2], ambient: 1.05, hazeDensity: 0.00030, exposure: 1.4, lamps: 0.85 }],
-  [1, { zenith: [0.016, 0.040, 0.13], horizon: [0.075, 0.13, 0.28], glow: [0.32, 0.13, 0.15], sunColor: [0.7, 0.5, 0.6], sunIntensity: 0.15,
-    skyLight: [0.27, 0.43, 1], groundLight: [0.05, 0.08, 0.16], ambient: 0.8, hazeDensity: 0.00034, exposure: 1.6, lamps: 1 }],
+  [0, { zenith: [0.13, 0.25, 0.52], horizon: [0.50, 0.60, 0.80], glow: [1.45, 0.66, 0.30], sunColor: [1, 0.60, 0.36], sunIntensity: 1.5,
+    skyLight: [0.38, 0.58, 1], groundLight: [0.17, 0.22, 0.33], ambient: 2.0, hazeDensity: 0.000085, exposure: 1.0, lamps: 0.25 }],
+  [0.4, { zenith: [0.085, 0.18, 0.42], horizon: [0.36, 0.47, 0.70], glow: [1.15, 0.50, 0.27], sunColor: [1, 0.55, 0.38], sunIntensity: 0.75,
+    skyLight: [0.32, 0.53, 1], groundLight: [0.11, 0.16, 0.27], ambient: 1.75, hazeDensity: 0.000100, exposure: 1.12, lamps: 0.55 }],
+  [0.75, { zenith: [0.040, 0.095, 0.26], horizon: [0.17, 0.27, 0.48], glow: [0.62, 0.27, 0.20], sunColor: [0.9, 0.55, 0.5], sunIntensity: 0.3,
+    skyLight: [0.27, 0.47, 1], groundLight: [0.07, 0.11, 0.21], ambient: 1.25, hazeDensity: 0.000125, exposure: 1.35, lamps: 0.85 }],
+  [1, { zenith: [0.020, 0.052, 0.165], horizon: [0.090, 0.165, 0.34], glow: [0.34, 0.16, 0.17], sunColor: [0.7, 0.55, 0.65], sunIntensity: 0.12,
+    skyLight: [0.24, 0.43, 1], groundLight: [0.05, 0.08, 0.17], ambient: 0.95, hazeDensity: 0.000145, exposure: 1.6, lamps: 1 }],
 ];
 
 /** progress: 0 at the summit, 1 at the finish. */

@@ -25,7 +25,7 @@ export const skyBase: N = Fn(([dir]: [N]) => {
   const up = max(dir.y, 0);
   const base = mix(atmo.horizon, atmo.zenith, float(1).sub(exp(up.mul(-3.6))));
   const toward = max(dot(dir.xz.normalize(), atmo.glowDir.xz.normalize()), 0);
-  const strip = exp(up.mul(-9)).mul(pow(toward, 3)).add(exp(up.mul(-3.2)).mul(pow(toward, 1.5)).mul(0.22));
+  const strip = exp(up.mul(-13)).mul(pow(toward, 4)).add(exp(up.mul(-4)).mul(pow(toward, 2)).mul(0.13));
   return base.add((atmo.glow as N).mul(strip));
 });
 
@@ -44,7 +44,10 @@ export const skyFull: N = Fn(([dir]: [N]) => {
 /** Haze colour matches the sky behind it, so ridges fade into the horizon. */
 export const hazeColor: N = Fn(() => {
   const d = (positionWorld as N).sub(cameraPosition).normalize();
-  return skyBase(vec3(d.x, max(d.y, 0.0).mul(0.6).add(0.015), d.z));
+  const near = skyBase(vec3(d.x, max(d.y, 0.0).mul(0.6).add(0.10), d.z));
+  // Mostly cold blue; only the farthest ridges catch the warm strip.
+  const cold = mix(atmo.zenith, atmo.horizon, 0.62);
+  return mix(cold, near, smoothstep(1500, 6500, (positionWorld as N).sub(cameraPosition).length()).mul(0.75));
 })();
 export const hazeAmount: N = Fn(() => {
   const v = (positionWorld as N).sub(cameraPosition), dist = v.length();
