@@ -217,7 +217,12 @@ function shoulders(g: Grid, lock: Lock) {
   }
   // Soften the limits so they do not print their own pattern on the slope.
   for (let r = 0; r < 6; r++) for (const a of [lo, hi]) for (let j = 1; j < nz - 1; j++) for (let i = 1; i < nx - 1; i++) { const k = j * nx + i; if (!lock.fixed[k] && Math.abs(a[k]) < 1e5) { const m = (a[k - 1] + a[k + 1] + a[k - nx] + a[k + nx]) / 4; if (Math.abs(m) < 1e5) a[k] = m; } }
-  for (let k = 0; k < n; k++) if (!lock.fixed[k]) { if (h[k] < lo[k] + 10) h[k] = smax(h[k], lo[k], 10); if (h[k] > hi[k]) h[k] = hi[k]; }
+  // The blend lifts the ground by up to a quarter of its width, so it starts narrow at the strip. A full 10 m there left a ridge of 4 m teeth along the edge.
+  const away = new Float32Array(n).fill(1e9), nearer = (k: number, q: number, len: number) => { away[k] = Math.min(away[k], away[q] + len * cell); };
+  for (let k = 0; k < n; k++) if (lock.fixed[k]) away[k] = 0;
+  for (let j = 1; j < nz - 1; j++) for (let i = 1; i < nx - 1; i++) { const k = j * nx + i; nearer(k, k - 1, 1); nearer(k, k - nx, 1); nearer(k, k - nx - 1, SQ); nearer(k, k - nx + 1, SQ); }
+  for (let j = nz - 2; j > 0; j--) for (let i = nx - 2; i > 0; i--) { const k = j * nx + i; nearer(k, k + 1, 1); nearer(k, k + nx, 1); nearer(k, k + nx + 1, SQ); nearer(k, k + nx - 1, SQ); }
+  for (let k = 0; k < n; k++) if (!lock.fixed[k]) { const soft = cell > 4 ? 10 : clamp(away[k] * 0.25, 0.5, 10); if (h[k] < lo[k] + soft) h[k] = smax(h[k], lo[k], soft); if (h[k] > hi[k]) h[k] = hi[k]; }
 }
 /** Low knolls only between the hairpin legs, so the rider sees the next bend below. */
 function calmHairpins(g: Grid, lock: Lock) {
