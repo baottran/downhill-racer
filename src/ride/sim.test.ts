@@ -36,7 +36,7 @@ test('the scripted driver finishes cleanly, in time and fast', () => {
   assert.ok(clean.finished);
   assert.equal(clean.counts.crash ?? 0, 0);
   assert.equal(clean.counts.scrape ?? 0, 0);
-  assert.ok(clean.time > 205 && clean.time < 285, `time ${clean.time}`);
+  assert.ok(clean.time > 180 && clean.time < 285, `time ${clean.time}`);
   assert.ok(clean.top * 3.6 >= 115, `top ${clean.top * 3.6}`);
   for (const sec of clean.sections.slice(1)) assert.ok(sec.min * 3.6 >= 45, `min ${sec.min * 3.6}`);
   assert.equal(clean.counts.section, 4);
@@ -105,7 +105,7 @@ test('(off) wobble settles fastest in a slide, then a carve, then the air-brake,
 }));
 
 test('each move slows, holds and speeds up as designed', () => {
-  const rate = (i: Partial<InputState>) => { const r = play(STRAIGHT, 100, (_, t) => (t < 1 ? i : null)); return (r.st.speed * 3.6 - 100) / r.t; };
+  const rate = (i: Partial<InputState>) => { const r = play(STRAIGHT, 125, (_, t) => (t < 1 ? i : null)); return (r.st.speed * 3.6 - 125) / r.t; };
   const tuck = rate({ tuck: 1 }), coast = rate({}), brake = rate({ brake: 1 }), slide = rate({ slide: true });
   assert.ok(tuck > 0 && coast < 0 && brake < coast - 5 && slide < coast - 5, `${tuck} ${coast} ${brake} ${slide}`);
 });
@@ -162,7 +162,7 @@ test('a flat-out hairpin entry needs the air-brake before the drift', () => {
 });
 
 test('a slide started too late runs wide', () => {
-  const wide = (from: number) => { let max = 0; play(3520, 95, (st) => { max = Math.max(max, -st.d * hairpin.dir); const on = st.s > from && st.speed > 15.5; return st.s < hairpin.end - 10 ? { steer: on ? hairpin.dir : steerWell(st), slide: on } : null; }); return max; };
+  const wide = (from: number) => { let max = 0; play(3520, 85, (st) => { max = Math.max(max, -st.d * hairpin.dir); const on = st.s > from && st.speed > 15.5; return st.s < hairpin.end - 10 ? { steer: on ? hairpin.dir : steerWell(st), slide: on } : null; }); return max; };
   assert.ok(wide(hairpin.start + 14) > wide(hairpin.start - 14) + 1.5, `${wide(hairpin.start + 14)} ${wide(hairpin.start - 14)}`);
 });
 
@@ -300,7 +300,7 @@ test('after the finish the clock stops and the rider rolls to rest on the road',
 });
 
 test('cornering limits match the plan', () => {
-  assert.deepEqual([T.grip.tuck, T.grip.carve, T.grip.slide], [0.45, 1, 2.4]);
+  assert.deepEqual([T.grip.tuck, T.grip.carve, T.grip.slide], [0.6, 1.25, 2.4]);
   // Full steer on a straight, measured as sideways acceleration.
   const r = play(STRAIGHT, 60, (_, t) => (t < 0.5 ? { steer: 1 } : null));
   assert.ok(r.st.speed * Math.sin(r.st.yaw) / (0.4 * G) > 0.6);
@@ -338,4 +338,26 @@ test('just holding Space and the steering key right round a hairpin stays on the
     assert.ok(!r.cause && !r.has('scrape') && most < T.edge.gravelFrom + 0.1, `${kmh}, ${lead} m early: ${most} m from the centre`);
     assert.ok(r.st.speed * 3.6 > kmh * 0.85, `${kmh} in, ${r.st.speed * 3.6} out`);
   }
+});
+test('leaving a drift fires a burst; a longer drift fires a longer one; a straight-line drift fires none', () => {
+  const exit = (held: number) => { let on = 0; return play(hairpin.start - 10, 80, (st) => { if (st.s > hairpin.start) on += DT; return on < held + 1 ? { slide: on > 0 && on < held, steer: on > 0 && on < held ? hairpin.dir * 0.4 : steerWell(st) } : null; }); };
+  const power = (r: ReturnType<typeof play>) => r.log.flatMap((e) => (e.type === 'boost' && e.phase === 1 ? [e.power] : []))[0] ?? 0;
+  assert.ok(power(exit(3.2)) > 0.9 && power(exit(2.4)) < power(exit(3.2)) + 0.01, `${power(exit(2.4))} ${power(exit(3.2))}`);
+  assert.equal(power(play(STRAIGHT, 90, (_, t) => (t < 2 ? { slide: t < 1.4 } : null))), 0);
+});
+test('a held tuck reaches full flight, is faster for it, and loses it on leaving the tuck', () => {
+  const r = play(STRAIGHT, 100, (st, t) => (t < 3 ? { tuck: 1, steer: steerWell(st) } : null));
+  assert.ok(r.log.some((e) => e.type === 'boost' && e.phase === 2) && r.st.boost > 0.6);
+  const out = play(STRAIGHT, 100, (st, t) => (t < 4 ? { tuck: t < 2.4 ? 1 : 0, steer: steerWell(st) } : null));
+  assert.ok(out.st.boost < 0.05, `${out.st.boost}`);
+});
+test('touching a wall ends the boost, so scraping never pays', () => {
+  const edge = road.edge(2695, -1), go = (yaw: number, d: number) => play(2695, 80, (_, t) => (t < 0.8 ? {} : null), { yaw, d });
+  const r = go(-0.07, -(edge.offset - 1)); assert.ok(r.has('scrape')); assert.equal(r.st.boost, 0);
+  assert.ok(r.st.speed < go(0, 0).st.speed);
+});
+test('letting go of a drift mid-bend does not fire the burst until the road opens', () => {
+  const r = play(hairpin.start - 10, 80, (st) => { const on = st.s > hairpin.start - 4 && st.s < hairpin.start + 40; return st.s < hairpin.end ? { slide: on, steer: on ? hairpin.dir * 0.4 : steerWell(st) } : null; });
+  const end = r.log.find((e) => e.type === 'slideEnd')!, fired = r.log.find((e) => e.type === 'boost');
+  assert.ok(!fired || fired.t > end.t + 0.5, `${fired?.t} after ${end.t}`);
 });

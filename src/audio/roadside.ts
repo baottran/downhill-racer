@@ -1,8 +1,9 @@
 // What the rider passes, as sorted distances along the road. No Web Audio here, so it runs in Node.
 import type { EdgeType, RoadQuery } from '../core/types.ts';
 import { rng } from '../core/noise.ts';
+import { COLUMN_EVERY, GALLERIES } from '../core/galleries.ts';
 
-export const POST = 0, MARKER = 1, BLOCK = 2;
+export const POST = 0, MARKER = 1, BLOCK = 2, COLUMN = 3;
 export interface Passing { at: Float32Array; side: Int8Array; kind: Uint8Array; offset: Float32Array }
 
 /** Same spacing rules as the meshes in src/corridor, so a whoosh belongs to something you can see. */
@@ -15,6 +16,7 @@ export function listPassing(road: RoadQuery): Passing {
   for (let s = 0; s < road.length; s += 4) for (const side of sides) add(s, side, POST, 'rail');
   for (let s = 0; s < road.length; s += 2.3) for (const side of sides) add(s, side, BLOCK, 'blocks');
   for (let s = 5; s < road.length; s += Math.abs(road.sample(s).curvature) > 1 / 400 ? 9 : 25) for (const side of sides) add(s, side, MARKER);
+  for (const [a, b] of GALLERIES) for (let s = a; s <= b; s += COLUMN_EVERY) for (const side of sides) all.push({ s, side, kind: COLUMN, offset: road.edge(s, side).offset + 0.4 });
   all.sort((a, b) => a.s - b.s);
   return { at: Float32Array.from(all, (o) => o.s), side: Int8Array.from(all, (o) => o.side), kind: Uint8Array.from(all, (o) => o.kind), offset: Float32Array.from(all, (o) => o.offset) };
 }

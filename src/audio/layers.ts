@@ -30,7 +30,7 @@ export class Wind {
   }
   /** `space` is 1 normally and lower when a cue needs room. */
   update(r: RideState, a: Around, space: number): void {
-    const t = this.kit.ctx.currentTime, u = pace(r.speed), k = r.tuck, shelter = Math.max(a.shelterL, a.shelterR);
+    const t = this.kit.ctx.currentTime, u = pace(r.speed) * (1 + 0.12 * (r.boost ?? 0)), k = r.tuck, shelter = Math.max(a.shelterL, a.shelterR);
     const level = u ** 1.55 * a.moving * space * (1 - 0.42 * shelter);
     const roar = 0.42 * level * lerp(1, 0.5, k) * (1 + 0.4 * r.brake), body = 0.42 * level * lerp(1, 0.8, k);
     const beat = u * lerp(0.26, 0.16, k); // slow swells, never a flutter

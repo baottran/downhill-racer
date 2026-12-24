@@ -11,13 +11,13 @@ let scratch: RoadSample | undefined;
 export function autopilot(st: RideState, road: RoadQuery, out: InputState): InputState {
   const v = Math.max(st.speed, 3), look = (q: number) => (scratch = road.sample(st.s + q, scratch)).curvature;
   let slide = false, brake = 0, tuck = true;
-  for (let q = 0; q < 130; q += 3) {
+  for (let q = 0; q < 210; q += 3) {
     const k = Math.abs(look(q)); if (k < 1e-3) continue;
     const tight = k > TIGHT, safe = Math.sqrt((MARGIN * (tight ? T.grip.slide : T.grip.carve) * G) / k), need = (v * v - safe * safe) / (2 * G * Math.max(q - 3, 2));
     // Tight bends: brake only down to drifting speed, then drift all the way round.
     if (tight && q < v * 0.3 && v * v * k > 0.75 * G) slide = true;
     if (need > (st.brake > 0.5 ? 0.03 : BRAKE_AT)) brake = 1;
-    if (q < v * 0.45 && v * v * k > 0.36 * G) tuck = false;
+    if (q < v * 0.45 && v * v * k > 0.8 * T.grip.tuck * G) tuck = false;
   }
   if (st.wobble > 0.68 || (st.tuck < 0.5 && st.wobble > 0.15)) tuck = false; // only when wobble is switched on
   if (slide) brake = 0;

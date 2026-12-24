@@ -2,7 +2,7 @@
 import type { RideMode, RideState, RoadQuery, TimedEvent } from './types.ts';
 import { blendState, createRideState, deriveWorld } from './ride-state.ts';
 
-const FIELDS = ['time', 's', 'd', 'speed', 'yaw', 'lean', 'tuck', 'brake', 'slide', 'slideDir', 'slideAngle', 'push', 'wobble', 'grip', 'crashTime', 'score', 'multiplier'] as const;
+const FIELDS = ['time', 's', 'd', 'speed', 'yaw', 'lean', 'tuck', 'brake', 'slide', 'slideDir', 'slideAngle', 'boost', 'push', 'wobble', 'grip', 'crashTime', 'score', 'multiplier'] as const;
 export interface ReplayData { hz: number; frames: number[][]; modes: RideMode[]; events: TimedEvent[] }
 
 export class Recorder {

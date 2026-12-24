@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRoad } from '../core/road.ts';
-import { Cursor, listCracks, listPassing } from './roadside.ts';
+import { COLUMN, Cursor, listCracks, listPassing } from './roadside.ts';
 
 const road = createRoad();
 test('every passing object is met once, in order, whatever the frame length', () => {
@@ -23,5 +23,5 @@ test('cracks sit 3 to 11 m apart along the whole road', () => {
 });
 test('posts, markers and blocks are never beside bare rock', () => {
   const p = listPassing(road);
-  for (let i = 0; i < p.at.length; i++) assert.notEqual(road.edge(p.at[i], p.side[i] as -1 | 1).type, 'rock');
+  for (let i = 0; i < p.at.length; i++) if (p.kind[i] !== COLUMN) assert.notEqual(road.edge(p.at[i], p.side[i] as -1 | 1).type, 'rock');
 });

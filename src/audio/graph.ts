@@ -5,7 +5,7 @@ import type { Noises } from './buffers.ts';
 import { Kit, Par, Pool, type Hit } from './kit.ts';
 import { Scrape, Slide, Wheels, Wind, Wobble, pace, type Around, type Rub } from './layers.ts';
 import { Music } from './music.ts';
-import { BLOCK, Cursor, POST, listCracks, listPassing, wallTable, type Passing } from './roadside.ts';
+import { BLOCK, COLUMN, Cursor, POST, listCracks, listPassing, wallTable, type Passing } from './roadside.ts';
 
 export interface Volumes { master: number; effects: number; music: number }
 export type LayerName = 'wind' | 'wheels' | 'passing' | 'slide' | 'wobble' | 'scrape' | 'hits';
@@ -17,6 +17,7 @@ const RUB: Record<EdgeType, Rub> = { rail: 'metal', rock: 'rock', blocks: 'rock'
 const CRACK: Hit = { noise: 1.1, from: 620, to: 380, q: 1.1, tone: 0.4, pitch: 150, pitchTo: 80, attack: 0.004, decay: 0.013 };
 const WHOOSH: { [kind: number]: Hit } = {
   [POST]: { noise: 1, from: 1150, to: 560, q: 1.1, attack: 0.03, decay: 0.03 },
+  [COLUMN]: { noise: 1.5, from: 480, to: 220, q: 0.7, attack: 0.03, decay: 0.03 },
   [BLOCK]: { noise: 1.5, from: 620, to: 300, q: 0.8, attack: 0.03, decay: 0.03 },
 };
 const MARKER_WHOOSH: Hit = { noise: 1.2, from: 1700, to: 820, q: 1.3, attack: 0.03, decay: 0.03 };
@@ -31,6 +32,7 @@ const WHUMP: Hit = { noise: 1.0, from: 520, to: 200, q: 0.5, tone: 0.35, pitch: 
 const CLANG: Hit[] = [388, 1046, 1693].map((pitch, i) => ({ tone: 0.2 / (i + 1), pitch, pitchTo: pitch * 0.99, noise: 0.5 / (i + 1), from: pitch, q: 9, attack: 0.004, decay: 0.26 / (i + 1) }));
 const NEAR: Hit = { noise: 1.7, from: 1900, to: 520, q: 1.5, attack: 0.05, decay: 0.075 };
 const RISE: Hit = { noise: 0.5, from: 300, to: 1100, q: 1.2, tone: 0.07, pitch: 293.66, attack: 0.35, decay: 0.2 };
+const SURGE: Hit = { noise: 1.5, from: 180, to: 820, q: 0.6, tone: 0.3, pitch: 52, pitchTo: 96, attack: 0.09, hold: 0.12, decay: 0.42 };
 const BELL: Hit = { tone: 0.12, pitch: 587.33, attack: 0.02, decay: 0.45 };
 const TUMBLE = [0.16, 0.34, 0.5, 0.7, 0.86, 1.05]; // seconds into the crash
 
@@ -157,6 +159,7 @@ export class SoundGraph {
       case 'scrape': this.rub = RUB[e.edge]; this.rubForce = e.force; this.rubSide = e.side; this.lastRub = t; break;
       case 'impact': this.impact(e.edge, 0.45 + 0.55 * clamp(e.force, 0, 1), e.side * 0.5, t); break;
       case 'nearMiss': this.hits.play(t, NEAR, 0.4 + 0.4 * u, e.side * 0.9, 1.15 - 0.4 * clamp(e.clearance, 0, 1)); break;
+      case 'boost': this.hits.play(t, SURGE, e.phase === 1 ? 0.55 + 0.35 * e.power : 0.4, 0, e.phase === 1 ? 1 : 0.8); break;
       case 'wobbleWarning': this.hits.play(t, CLACK, 0.8, -0.2); this.hits.play(t + 0.07, CLACK, 0.8, 0.2, 1.12); break;
       case 'crash':
         this.impact(e.cause === 'edge' ? 'rock' : 'drop', e.cause === 'drop' ? 0.4 : 1, 0, t);

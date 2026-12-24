@@ -27,11 +27,13 @@ Assumed: keyboard and gamepad, single player, best score saved in the browser.
 
 | Move | Input | Good for | Cost |
 |---|---|---|---|
-| Tuck | W | Top speed | Weak cornering (0.45 g*) |
-| Carve | A/D, no W | Cornering (1.0 g*) | More air drag |
-| Air-brake | S | Gentle slowing (0.25 g*) | Loses flow |
+| Tuck | W | Top speed | Weak cornering (0.6 g*) |
+| Carve | A/D, no W | Cornering (1.25 g*) | More air drag |
+| Air-brake | S | Firm slowing (0.5 g*) | Loses flow |
 | Drift | Space + A/D | Like drifting a car: tight corners (2.4 g*) with speed kept, flicks side to side, sparks | Scrubs speed on straights (0.3 g*) and when entering above about 95 km/h; never spins out |
 
+- **Boost, two phases:** leaving a drift fires a burst once the bend opens (longer drift, longer burst; a near miss gives a short one).
+  Holding the tuck for 1.5 s above 95 km/h reaches full flight until you leave it. Touching anything or braking ends both. Numbers in `tuning.ts`.
 - **Core decision:** how late to leave the tuck, and how fast to enter the drift, for the next corner.
 - **Also:** R restarts instantly, Esc pauses, gamepad equivalents. Lean ramps in over 0.15-0.25 s* on keyboard. First-run prompts teach each move.
 - **Downhill pull:** 2.5 times* real gravity along the slope. With real gravity a full tuck on a 9% road tops out near 81 km/h, too slow for this run.
@@ -55,7 +57,7 @@ section, 8-10 one-line goals, and 2-3 optional risky lines.
 | 1. Summit | 0.8 km | 8-9% | 80 m | 55 km/h | Snow walls, last orange glow; learn and build speed |
 | 2. Open sweepers | 1.4 km | 9% | 100 m | 90 km/h | Wide valley, first big reveal, first full tuck |
 | 3. Cliff traverse | 1.3 km | 9-10% | 80 m | 95 km/h | Rail one side, rock the other; highest sense of speed |
-| 4. Hairpins | 1.2 km | 9% | 22-25 m | 80 km/h | 3-4 splayed hairpins; drifts and sparks |
+| 4. Hairpins | 1.2 km | 9% | 22-25 m | 88 km/h | 3-4 splayed hairpins; drifts and sparks |
 | 5. Fjord run | 1.3 km | 9-10%, flat for last 150 m | 130 m | 110 km/h | Dark water, village lights; top speed, finish |
 
 Total 6.0 km, about 4:26, about 550 m of drop.
@@ -76,7 +78,7 @@ In priority order. The first three do most of the work; screen effects only ampl
 5. **Motion blur:** along true motion, same strength at any frame rate; rider, horizon and the road beyond 40 m stay sharp.
 6. **Shake:** rotation only, under 0.3 degrees, no vertical bob. Camera roll at most 6 degrees.
 7. **Contrast:** brief calm, wide views between tight sections, so speed registers again.
-8. **Accents:** glove sparks with road glow, blowing snow streaks, jacket flutter, slight edge darkening. **Window edges:** outward blur and thin streaks from about 45 km/h, full near 110; centre and rider stay clear; follows the blur setting.
+8. **Accents:** glove sparks with road glow, blowing snow streaks, jacket flutter, slight edge darkening. **Things rushing past:** four avalanche galleries with lamps, snow poles, road studs, tar seams, street lamps (`src/corridor/rush.ts`, `src/core/galleries.ts`) and flying ice with true depth (`src/speed/spindrift.ts`). Gallery light only ripples: hard pools would flash near 3 times a second. **Camera:** low, springs back on every surge, widens up to 111 degrees in a boost. **Window edges:** outward blur and thin streaks from about 45 km/h, full near 110; centre and rider stay clear; follows the blur setting.
 
 **Comfort:** separate controls for blur, shake, roll and view widening, plus a comfort
 preset offered on first launch and chosen automatically when the system asks for reduced motion.

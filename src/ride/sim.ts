@@ -40,7 +40,7 @@ export function respawnPoint(road: RoadQuery, s: number): { s: number; speed: nu
 const freshMemory = () => ({
   lastSteer: 0, jerk: 0, warned: false,
   pushTime: 0, pushGap: 0,
-  slideHeld: false, slideLean: 0, slideTime: 0, slideClean: true, slideEntry: 0, slideCorner: -1, tuckLock: 0,
+  slideHeld: false, slideLean: 0, slideTime: 0, slideClean: true, slideEntry: 0, slideBend: 0, burst: 0, waiting: 0, nearWait: 0, flight: 0, slideCorner: -1, tuckLock: 0,
   touching: 0, load: 0, near: [0, 0], nearLock: [-1, -1], sinceTouch: 9,
   crashSpeed: 0, finishSpeed: 0, respawned: false,
 });
@@ -69,7 +69,7 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
   function crash(cause: 'wobble' | 'edge' | 'drop' | 'spin', emit: (e: GameEvent) => void) {
     if (st.mode !== 'riding') return;
     if (st.slideDir) { st.slideDir = 0; emit({ type: 'slideEnd', duration: m.slideTime, quality: 0 }); }
-    st.mode = 'crashed'; st.crashTime = 0; st.multiplier = 1; st.push = 0; m.crashSpeed = st.speed;
+    st.mode = 'crashed'; st.crashTime = 0; st.multiplier = 1; st.push = 0; st.boost = 0; m.crashSpeed = st.speed;
     emit({ type: 'crash', cause });
   }
 
@@ -86,9 +86,31 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
     st.yaw = lerp(st.yaw, 0, Math.min(1, 5 * dt));
     st.lean = toward(st.lean, 0, 3 * dt); st.tuck = toward(st.tuck, 0, 3 * dt); st.slide = toward(st.slide, 0, 3 * dt);
     st.wobble = toward(st.wobble, 0, 2 * dt); st.grip = toward(st.grip, 0, 4 * dt);
-    st.slideAngle = toward(st.slideAngle, 0, 4 * dt); st.push = 0;
+    st.slideAngle = toward(st.slideAngle, 0, 4 * dt); st.push = 0; st.boost = toward(st.boost, 0, dt);
     st.s = Math.min(road.length, st.s + st.speed * dt);
     deriveWorld(st, road);
+  }
+
+  function addBurst(seconds: number, emit: (e: GameEvent) => void) {
+    m.burst = Math.min(T.boost.maxTime, m.burst + seconds);
+    emit({ type: 'boost', phase: 1, power: m.burst / T.boost.maxTime });
+  }
+  /** Is the road, here and just ahead, too tight to be fired along? */
+  const tooTight = (v: number) => {
+    const load = (q: number) => Math.abs(road.sample(Math.min(road.length, st.s + q)).curvature) * v * v;
+    return Math.max(load(0), load(v * 0.25)) > T.boost.openLoad * T.grip.carve * G;
+  };
+  function updateBoost(dt: number, emit: (e: GameEvent) => void) {
+    const B = T.boost, was = m.flight;
+    if (st.brake > 0.3) m.burst = m.waiting = 0;
+    // A drift's burst waits for the bend to open. A near miss pays once it really was a miss.
+    if (m.waiting > 0 && !st.slideDir && !tooTight(st.speed)) { addBurst(m.waiting, emit); m.waiting = 0; }
+    if (m.nearWait > 0 && (m.nearWait -= dt) <= 0) addBurst(B.nearMiss, emit);
+    m.burst = Math.max(0, m.burst - dt);
+    m.flight = st.tuck > 0.85 && st.speed > B.flightSpeed ? m.flight + dt : 0;
+    if (was < B.flightAfter && m.flight >= B.flightAfter) emit({ type: 'boost', phase: 2, power: B.flightLevel });
+    const want = st.slideDir ? 0 : m.burst > 0 ? 1 : m.flight >= B.flightAfter ? B.flightLevel : 0;
+    st.boost = toward(st.boost, want, dt / (want > st.boost ? B.inTime : B.outTime));
   }
 
   function startSlide(steer: number, emit: (e: GameEvent) => void) {
@@ -96,7 +118,7 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
     const c = road.corners[m.slideCorner], near = !!c && st.s >= c.start - T.score.zoneBefore;
     // The way the player steers; if they are not steering, the way the road goes.
     st.slideDir = (Math.abs(steer) > 0.35 ? Math.sign(steer) : 0) || (near ? c.dir : 0) || Math.sign(st.lean) || 1;
-    m.slideLean = st.slideDir; m.slideTime = 0; m.slideClean = true; m.slideEntry = st.speed;
+    m.slideLean = st.slideDir; m.slideTime = 0; m.slideBend = 0; m.slideClean = true; m.slideEntry = st.speed;
     if (!near) m.slideCorner = -1;
     emit({ type: 'slideStart', dir: st.slideDir });
   }
@@ -118,6 +140,7 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
       st.multiplier = Math.min(T.score.max, st.multiplier + T.score.slideFlow * quality);
     } else loseFlow(T.score.loseSlide);
     st.slideDir = 0; m.tuckLock = T.slide.tuckDelay;
+    if (m.slideBend >= T.boost.minDrift) m.waiting = Math.min(T.boost.maxTime, m.slideBend * T.boost.perDrift);
     emit({ type: 'slideEnd', duration: m.slideTime, quality });
   }
 
@@ -172,7 +195,7 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
         m.load += vn / G;
         st.speed = Math.max(0, st.speed - c.friction * vn - c.drag * G * dt * smoothstep(0, 6, st.speed));
         st.yaw = -side * Math.asin(clamp((E.bounce * vn) / Math.max(st.speed, 4), 0, 0.3));
-        m.touching = 0.05; m.sinceTouch = 0; m.slideClean = false; m.near[i] = 0; m.nearLock[i] = st.s + T.score.nearEvery;
+        m.touching = 0.05; m.burst = m.waiting = m.nearWait = m.flight = st.boost = 0; m.sinceTouch = 0; m.slideClean = false; m.near[i] = 0; m.nearLock[i] = st.s + T.score.nearEvery;
         emit({ type: 'scrape', side, edge: e.type, force: clamp(0.25 + m.load, 0, 1) });
         loseFlow(T.score.loseScrape * dt);
         if (hard) {
@@ -193,6 +216,7 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
     m.near[i] = 0; m.nearLock[i] = st.s + N.nearEvery;
     if (st.s > run.banked - 1) st.score += N.nearMiss * st.multiplier;
     emit({ type: 'nearMiss', side, edge, clearance: gap });
+    m.nearWait = T.boost.nearWait;
   }
 
   function updateScore(dt: number) {
@@ -225,16 +249,19 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
     st.brake = toward(st.brake, wantBrake, dt / T.brakeTime);
     st.tuck = toward(st.tuck, st.slideDir || m.tuckLock > 0 || wantBrake > 0.1 || st.push > 0 ? 0 : num(input.tuck, 0, 1), dt / T.tuckTime);
 
+    updateBoost(dt, emit);
+
     // Lean, then the sideways force it can hold.
     const Q = T.steer, quick = smoothstep(Q.slowSpeed, Q.fastSpeed, v);
     const back = steer * st.lean < 0 || Math.abs(steer) < Math.abs(st.lean);
     st.lean = toward(st.lean, steer, (dt / lerp(Q.leanTimeSlow, Q.leanTimeFast, quick)) * (back ? Q.returnBoost : 1));
     const outside = st.d < 0 ? -1 : 1, edge = road.edge(st.s, outside);
     const gravel = edge.type === 'verge' ? clamp((Math.abs(st.d) - T.edge.gravelFrom) / (edge.offset - T.edge.gravelFrom), 0, 1) : 0;
-    const cap = gripLimit(st) * lerp(1, T.edge.gravelGrip, Math.min(1, gravel * 3));
+    const cap = gripLimit(st) * (1 + T.boost.grip * st.boost) * lerp(1, T.edge.gravelGrip, Math.min(1, gravel * 3));
     const need = p.curvature * v * v;
     const align = -Math.sin(st.yaw) * v * lerp(Q.alignFree, Q.alignSteering, Math.abs(steer));
     const h = handling(st), S = T.slide, inBend = smoothstep(0, S.bendLoad, (need * m.slideLean) / G);
+    if (st.slideDir) m.slideBend += dt * inBend;
     const inside = (st.d + Math.sin(st.yaw) * v * S.insideAhead) * m.slideLean;
     // Counts the bend just ahead too, so an early press does not cut across the inside before the road turns.
     const soon = road.sample(Math.min(road.length, st.s + v * S.insideSoon)).curvature * v * v;
@@ -253,7 +280,8 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
 
     // Speed.
     const A = T.area, area = lerp(lerp(lerp(A.upright, A.brake, st.brake), A.tuck, st.tuck), A.slide, st.slide);
-    let a = (T.pull * G * p.grade) / Math.hypot(1, p.grade) - T.rolling * T.pull * G - T.airFactor * area * v * v + kick;
+    let a = (T.pull * G * p.grade) / Math.hypot(1, p.grade) - T.rolling * T.pull * G - T.airFactor * area * (1 - T.boost.lessDrag * st.boost) * v * v + kick;
+    a += G * st.boost * (m.burst > 0 ? T.boost.push : T.boost.flightPush);
     a -= T.cornerScrub * G * (lat / G) ** 2 * (1 - st.slide);
     a -= T.brake.slowing * G * st.brake * smoothstep(0, T.brake.fadeSpeed, v);
     // A drift round a bend keeps its speed. Across a straight it scrubs, and so does going too fast even for a drift.

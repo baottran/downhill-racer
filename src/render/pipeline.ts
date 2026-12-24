@@ -57,7 +57,7 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
   const color = scenePass.getTextureNode('output'), depth = scenePass.getTextureNode('depth'), vel = scenePass.getTextureNode('velocity');
   const shutter = uniform(0.5);
   // Speed at the edges: 0 below about 45 km/h, 1 at full pace. `travel` moves the streaks by distance ridden.
-  const rush = uniform(0), travel = uniform(0), aspect = uniform(16 / 9);
+  const rush = uniform(0), flare = uniform(0), travel = uniform(0), aspect = uniform(16 / 9);
   const fromEye: N = (uv() as N).sub(vec2(0.5, 0.47));
   const rim: N = smoothstep(0.24, 0.62, fromEye.mul(vec2(1, 0.8)).length());
   let node: N = color;
@@ -78,15 +78,16 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
       const away = float(0.1).div((depth.sample(u).r as N).max(1e-6));
       v.mulAssign(smoothstep(170, 28, away));
       // The rim of the picture streams outward whatever is there, sky included.
-      v.addAssign(fromEye.mul(rim).mul(rush).mul(0.17));
+      v.addAssign(fromEye.mul(rim).mul(rush).mul((flare as N).mul(0.12).add(0.15)));
       const jitter = fract(sin(dot(screenCoordinate.xy, vec2(12.9898, 78.233))).mul(43758.5453)).sub(0.5);
       const own = src.sample(u).rgb;
       const sum: N = vec4(own, 1).toVar();
-      const COUNT = 14;
+      const COUNT = 14, split: N = rim.mul(flare).mul(0.8); // boost pulls the colours apart along the blur, only at the rim
       Loop({ start: int(0), end: int(COUNT), type: 'int', condition: '<' }, ({ i }: N) => {
-        const su = u.add(v.mul(float(i).add(0.5).add(jitter).div(COUNT).sub(0.5)));
+        const at: N = float(i).add(0.5).add(jitter).div(COUNT).sub(0.5), su = u.add(v.mul(at));
+        const tint = vec3(1).add(vec3(1.6, 0, -1.6).mul(at).mul(split));
         const w = vel.sample(su).z.lessThan(0.5).select(float(1), float(0)); // never pick up the rider
-        sum.addAssign(vec4(src.sample(su).rgb.mul(w), w));
+        sum.addAssign(vec4(src.sample(su).rgb.mul(tint).mul(w), w));
       });
       return (vec4 as N)(mix(sum.rgb.div(sum.a), own, (here.z as N).clamp()), 1);
     })();
@@ -110,7 +111,7 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
   const grain = fract(sin(dot(screenCoordinate.xy, vec2(39.3468, 11.135))).mul(24634.6345)).sub(0.5).div(255);
   const pipeline = new THREE.RenderPipeline(renderer);
   pipeline.outputColorTransform = false;
-  const toned: N = (renderOutput(vec4(node.rgb.mul(exposure).mul(shade).add(vec3(0.62, 0.78, 1.0).mul(streaks).mul(0.42)), 1)) as N).rgb;
+  const toned: N = (renderOutput(vec4(node.rgb.mul(exposure).mul(shade).add(vec3(0.62, 0.78, 1.0).mul(streaks).mul((flare as N).mul(0.34).add(0.16))), 1)) as N).rgb;
   // Grade: firmer contrast and richer colour than the neutral tone curve, with cool shadows.
   const curve = mix(toned, toned.mul(toned).mul(vec3(3).sub(toned.mul(2))), 0.5);
   const grey = (curve as N).dot(vec3(0.2126, 0.7152, 0.0722));
@@ -135,8 +136,9 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
       // A little higher than the glow, so shadows stay short enough for one small map.
       sun.position.copy(sun.target.position).add(new THREE.Vector3(0.62, 0.42, -0.78).multiplyScalar(38));
       exposure.value = a.exposure;
-      const pace = Math.min(1, Math.max(0, (ride.speed - 12) / 19));
+      const pace = Math.min(1, Math.max(0, (ride.speed - 12) / 25));
       rush.value = pace * pace * (3 - 2 * pace) * Math.min(1.3, settings.values.blur) * (ride.mode === 'riding' ? 1 : 0.3);
+      flare.value += (ride.boost * Math.min(1, settings.values.blur) - flare.value) * 0.2;
       travel.value = ride.s % 5000;
       edge.value = 0.18 + 0.30 * pace;
     },
@@ -146,7 +148,7 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
     },
     render(dt) {
       // Same streak length at any frame rate: about half a 60 fps frame of travel, doubled for drama.
-      shutter.value = settings.values.blur * 0.95 * (1 / 60) / Math.max(dt, 1 / 240);
+      shutter.value = settings.values.blur * 0.62 * (1 / 60) / Math.max(dt, 1 / 240);
       pipeline.render();
     },
   };

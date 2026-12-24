@@ -9,15 +9,15 @@ const T = (turn: number, radius: number): Piece => ({ turn, radius });
 interface SectionDef { id: Section['id']; name: string; kmh: number; grade: number; pieces: Piece[] }
 
 const DESIGN: SectionDef[] = [
-  { id: 'summit', name: 'Summit', kmh: 75, grade: 0.085, pieces: [
+  { id: 'summit', name: 'Summit', kmh: 85, grade: 0.085, pieces: [
     S(90), T(25, 120), S(60), T(-45, 110), S(50), T(50, 90), S(40), T(-40, 100), S(90), T(20, 150), S(131)] },
-  { id: 'sweepers', name: 'Open sweepers', kmh: 90, grade: 0.09, pieces: [
+  { id: 'sweepers', name: 'Open sweepers', kmh: 105, grade: 0.09, pieces: [
     T(-60, 140), S(110), T(70, 120), S(120), T(-50, 180), S(160), T(55, 130), S(90), T(-45, 110), S(258)] },
-  { id: 'cliff', name: 'Cliff traverse', kmh: 95, grade: 0.095, pieces: [
+  { id: 'cliff', name: 'Cliff traverse', kmh: 112, grade: 0.095, pieces: [
     T(30, 160), S(90), T(-25, 120), S(70), T(40, 90), S(60), T(-35, 100), S(110), T(30, 140), S(80), T(-30, 85), S(90), T(25, 110), S(60), T(-25, 150), S(249)] },
-  { id: 'hairpins', name: 'Hairpins', kmh: 80, grade: 0.09, pieces: [
+  { id: 'hairpins', name: 'Hairpins', kmh: 88, grade: 0.09, pieces: [
     S(70), T(160, 24), S(190), T(-160, 24), S(200), T(160, 24), S(180), T(-155, 25), S(130), T(20, 120), S(119)] },
-  { id: 'fjord', name: 'Fjord run', kmh: 110, grade: 0.095, pieces: [
+  { id: 'fjord', name: 'Fjord run', kmh: 135, grade: 0.095, pieces: [
     S(140), T(-35, 200), S(180), T(30, 180), S(160), T(-20, 250), S(120), T(25, 130), S(340)] },
 ];
 

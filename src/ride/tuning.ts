@@ -6,11 +6,11 @@ const kmh = (v: number) => v / 3.6;
 
 export const TUNING = {
   /** Downhill pull, as a multiple of real gravity along the slope. Also scales rolling resistance. */
-  pull: 2.5,
+  pull: 2.9,
   rolling: 0.012,
   /** Air drag = airFactor * area * v^2. Area by posture: smaller is faster. */
   airFactor: 0.6 / 80,
-  area: { tuck: 0.18, upright: 0.38, brake: 0.5, slide: 0.38 },
+  area: { tuck: 0.15, upright: 0.32, brake: 0.55, slide: 0.32 },
   /** Slowing from hard cornering, in g at a full 1 g turn. Grows with the square of the load. */
   cornerScrub: 0.1,
   /** Seconds to move fully between postures. */
@@ -18,7 +18,7 @@ export const TUNING = {
   brakeTime: 0.22,
 
   /** Cornering limits, g. */
-  grip: { tuck: 0.45, carve: 1.0, brake: 0.85, slide: 2.4 },
+  grip: { tuck: 0.6, carve: 1.25, brake: 1.1, slide: 2.4 },
 
   steer: {
     /** Seconds from upright to full lean: quick when slow, weighty when fast. */
@@ -40,7 +40,7 @@ export const TUNING = {
 
   brake: {
     /** Extra slowing on top of air drag, g. Fades out below fadeSpeed, so it never quite stops you. */
-    slowing: 0.25,
+    slowing: 0.5,
     fadeSpeed: 15,
   },
 
@@ -78,6 +78,32 @@ export const TUNING = {
     overspeed: 0.9,
     /** No tuck for this long after a drift. */
     tuckDelay: 0.1,
+  },
+
+  /** Two phases. A burst when you leave a drift (longer drift, longer burst) or skim something solid; and full flight,
+   *  which a held tuck reaches after a moment and keeps until you leave the tuck. */
+  boost: {
+    /** Seconds of burst per second drifted in a bend, the shortest drift that counts, and the most you can store. */
+    perDrift: 1.0,
+    minDrift: 0.5,
+    maxTime: 2.4,
+    nearMiss: 0.9,
+    nearWait: 0.6,
+    /** A drift's burst fires once the bend asks for less than this share of the carve limit. */
+    openLoad: 0.75,
+    /** Push in g during a burst and in full flight, and the share of air drag removed. */
+    push: 0.6,
+    flightPush: 0.12,
+    lessDrag: 0.3,
+    /** Seconds of steady tuck above flightSpeed before full flight. */
+    flightAfter: 1.5,
+    flightSpeed: kmh(95),
+    flightLevel: 0.7,
+    /** Seconds to light up and to fade. */
+    inTime: 0.18,
+    outTime: 0.9,
+    /** Extra cornering grip, as a share, so a burst does not throw you off the next bend. */
+    grip: 0.12,
   },
 
   wobble: {
