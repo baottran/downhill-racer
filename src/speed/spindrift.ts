@@ -1,6 +1,7 @@
 // Ice crystals hanging in the air. They fill a box that travels with the camera, so they pass with true depth.
 import * as THREE from 'three/webgpu';
 import { attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, float, Fn, fract, mix, mrt, positionGeometry, smoothstep, uniform, varying, vec3, vec4 } from 'three/tsl';
+import { atmo } from '../render/sky.ts';
 import type { FrameInfo, System } from '../core/types.ts';
 import type { View } from '../render/pipeline.ts';
 import type { Settings } from '../core/settings.ts';
@@ -23,7 +24,8 @@ export function createSpindrift(view: View, settings: Settings): System {
     const across = (streak as N).cross(to).normalize(), wide = float(0.0035).add(seed.w.mul(0.0035)).max(away.mul(0.0016)).mul(show);
     return (cameraProjectionMatrix as N).mul((cameraViewMatrix as N).mul((vec4 as N)(p.add(across.mul((positionGeometry as N).x).mul(wide)), 1)));
   })();
-  m.colorNode = mix(vec3(0.20, 0.28, 0.42), vec3(0.55, 0.64, 0.78), varying(seed.w.mul(seed.w)) as N) as N;
+  // Always a little brighter than the sky behind, or it would read as dirt.
+  m.colorNode = mix((atmo.horizon as N).mul(0.9).add(0.06), (atmo.horizon as N).mul(1.5).add(vec3(0.16, 0.19, 0.22)), varying(seed.w.mul(seed.w)) as N) as N;
   m.mrtNode = mrt({ velocity: vec4(0, 0, 1, float(1)) }) as N; // they carry their own streak
   const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; view.scene.add(mesh); // follows the camera, so it has no place in the world
   const cam = new THREE.Vector3(), part = (v: number) => v - Math.floor(v);

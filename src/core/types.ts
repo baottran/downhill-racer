@@ -110,10 +110,10 @@ export interface RideState {
 export type GameEvent =
   | { type: 'push' }
   | { type: 'slideStart'; dir: number }
-  | { type: 'slideEnd'; duration: number; quality: number }
+  | { type: 'slideEnd'; duration: number; quality: number; points?: number }
   | { type: 'scrape'; side: -1 | 1; edge: EdgeType; force: number }  // sent every step while touching
   | { type: 'impact'; side: -1 | 1; edge: EdgeType; force: number }
-  | { type: 'nearMiss'; side: -1 | 1; edge: EdgeType; clearance: number }
+  | { type: 'nearMiss'; side: -1 | 1; edge: EdgeType; clearance: number; points?: number }
   /** 1: a burst out of a drift or near miss. 2: a held tuck reaching full flight. 3: momentum full, the top level opens. */
   | { type: 'boost'; phase: 1 | 2 | 3; power: number }
   | { type: 'wobbleWarning' }

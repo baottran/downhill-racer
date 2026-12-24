@@ -3,6 +3,8 @@ import { createRoad } from './core/road.ts';
 import { Settings } from './core/settings.ts';
 import { Input } from './core/input.ts';
 import { EventQueue } from './core/events.ts';
+import { Records, RunLog } from './core/run-log.ts';
+import { Ghost, GhostRecorder } from './core/ghost.ts';
 import { Replay } from './core/replay.ts';
 import { blendState, copyState, createRideState } from './core/ride-state.ts';
 import type { FrameInfo, InputState, ResetReason, RideState, System } from './core/types.ts';
@@ -10,6 +12,7 @@ import { createView } from './render/pipeline.ts';
 import { createRideSim, respawnPoint } from './ride/sim.ts';
 import { autopilot } from './ride/autopilot.ts';
 import { createRider } from './rider/index.ts';
+import { createGhost } from './rider/ghost.ts';
 import { loadTerrain } from './landscape/terrain.ts';
 import { createLandscape } from './landscape/index.ts';
 import { createCorridor } from './corridor/index.ts';
@@ -17,62 +20,97 @@ import { createCamera } from './speed/camera.ts';
 import { createTrails } from './speed/trails.ts';
 import { createSpindrift } from './speed/spindrift.ts';
 import { createAudio } from './audio/index.ts';
-import { createUi } from './ui/index.ts';
+import { createUi, type Screen } from './ui/index.ts';
 
 // Debug options: ?s=2400 start there  &speed=30 rolling (m/s)  &auto=1 scripted driver  &replay=1 recorded run
+//   &ghost=1 race the recorded run, &lead=1 seconds ahead  &rate=6 fast-forward  &keep=1 save the result anyway
+//   &screen=title|pause|settings|results opens that screen (any of these options skips the title otherwise)
 //   &shot=90 step exactly 90 frames, then hold still for a screenshot  &hud=0  &gl=1 WebGL2  &fx=ao,taau,blur,bloom
 const q = new URLSearchParams(location.search), num = (k: string, d: number) => (q.has(k) ? Number(q.get(k)) : d);
 const w = window as unknown as { __ready?: boolean; __info?: unknown; __gpu?: number[] };
 const STEP = 1 / 120;
+/** Where the title screen's ride begins: the cliff road, with the fjord ahead. */
+const DEMO = 2215;
 
 async function start() {
   const app = document.getElementById('app')!, road = createRoad(), settings = new Settings(), input = new Input(), queue = new EventQueue();
   const view = await createView(app, settings, { webgl: q.get('gl') === '1', fx: q.get('fx') ?? undefined });
-  const terrain = await loadTerrain(road), sim = createRideSim(road), ui = createUi(app, road);
+  const terrain = await loadTerrain(road), sim = createRideSim(road), log = new RunLog(), records = new Records('fjord');
+  const ui = createUi(app, road, settings, {
+    start: () => { show('ride'); jump(startS, startV, 'start'); }, resume: () => show('ride'), restart: () => { show('ride'); jump(startS, startV, 'restart'); },
+    title: () => { show('title'); jump(DEMO, 30, 'teleport'); }, settings: () => { from = screen; show('settings'); }, back: () => show(from),
+  });
   const replay = q.has('replay') ? new Replay(await (await fetch('/data/replay.json')).json(), road) : null;
+  const rider = createRider(view, road), ghost = createGhost(view, rider.figure), recorder = new GhostRecorder();
+  const stand = q.has('ghost') ? await (await fetch('/data/replay.json')).json() : null;
+  let rival: Ghost | null = null;
+  settings.watch((v) => ghost.show(v.ghost > 0));
   // The camera goes first: it also keeps the world centred on the rider.
-  const systems: System[] = [createCamera(view, road, settings), createLandscape(view, road, terrain), createCorridor(view, road, terrain), createRider(view, road), createSpindrift(view, settings), createTrails(view), createAudio(settings, road), ui];
+  const systems: System[] = [createCamera(view, road, settings), createLandscape(view, road, terrain), createCorridor(view, road, terrain), rider, ghost, createSpindrift(view, settings), createTrails(view), createAudio(settings, road), ui];
   for (const s of systems) await s.init?.();
   if (q.get('hud') === '0') app.classList.add('clean');
 
   const gpuTimer = q.has('gputime') ? new GPUTimer(view.renderer) : null; // used by tools/perf.mjs
   const prev: RideState = createRideState(), draw: RideState = createRideState();
   const startS = num('s', 0), startV = num('speed', 0), shot = num('shot', 0);
+  const debug = ['s', 'speed', 'auto', 'replay', 'shot'].some((k) => q.has(k)), wanted = q.get('screen') as Screen | null;
+  const keep = startS === 0 && (!debug || q.get('keep') === '1'), rate = num('rate', 1);
+  let screen: Screen = 'ride', from: Screen = 'title', done = 0;
   let paused = false, hold = 0, time = 0, replayT = 0;
   const auto: InputState = { steer: 0, tuck: 0, brake: 0, slide: false };
+  const IDLE: InputState = { steer: 0, tuck: 0, brake: 0, slide: false };
   const useAuto = q.get('auto') === '1' || shot > 0;
 
   function jump(s: number, v: number, reason: ResetReason) {
     sim.reset(s, v, reason); copyState(sim.state, prev); copyState(sim.state, draw); hold = 0; replayT = 0; queue.drain();
     for (const y of systems) y.reset?.(reason, draw);
-    ui.message('');
+    if (reason === 'respawn') return;
+    log.clear(); recorder.clear(); done = 0;
+    const run = reason === 'teleport' ? null : stand ?? (startS === 0 ? records.ghost : null);
+    rival = run && new Ghost(run, road, startS, num('lead', 0)); ghost.race(rival);
+    if (!demoing()) recorder.step(sim.state);
+  }
+  const demoing = () => screen === 'title' || (screen === 'settings' && from === 'title');
+  /** Opens a screen. The world keeps moving behind the title and the results; it stands still behind the rest. */
+  function show(next: Screen) {
+    screen = next; paused = next === 'pause' || (next === 'settings' && from === 'pause');
+    input.hand(next === 'ride'); ui.show(next);
   }
   const size = () => { view.resize(innerWidth, innerHeight); for (const s of systems) s.resize?.(innerWidth, innerHeight); };
   addEventListener('resize', size); size();
   input.on((a) => {
-    if (a === 'restart') { paused = false; jump(startS, startV, 'restart'); }
-    if (a === 'pause' && sim.state.mode !== 'finished') { paused = !paused; ui.message(paused ? 'Paused. Esc to carry on, R to restart' : ''); }
+    if (a === 'restart' && (screen === 'ride' || screen === 'pause' || screen === 'results')) { show('ride'); jump(startS, startV, 'restart'); }
+    if (a === 'pause') { if (screen === 'ride' && !done) show('pause'); else if (screen === 'pause') show('ride'); else if (screen === 'settings') show(from); }
   });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && screen === 'ride' && !useAuto && !done) show('pause'); });
 
   function frame(dt: number) {
     let events = queue.drain();
+    const demo = demoing();
+    if (!input.riding) { const m = input.menu(); if (m.back && (screen === 'pause' || screen === 'settings')) show(screen === 'pause' ? 'ride' : from); else ui.menu(m); }
     if (!paused) {
       time += dt;
       if (replay) {
         const t0 = replayT; replayT = Math.min(replay.duration, replayT + dt);
         copyState(replay.at(replayT), draw); events = replay.eventsBetween(t0, replayT);
       } else {
-        hold += dt;
+        hold += dt * rate;
         while (hold >= STEP) {
           copyState(sim.state, prev);
-          sim.step(STEP, useAuto ? autopilot(sim.state, road, auto) : input.poll(), (e) => queue.push(e, sim.state.time));
-          hold -= STEP;
+          sim.step(STEP, useAuto || demo ? autopilot(sim.state, road, auto) : input.riding ? input.poll() : IDLE, (e) => queue.push(e, sim.state.time));
+          hold -= STEP; if (!demo) recorder.step(sim.state);
           if (sim.state.mode === 'crashed' && sim.state.speed === 0 && sim.state.crashTime > 1.2) { const at = respawnPoint(road, sim.state.s); jump(at.s, at.speed, 'respawn'); queue.push({ type: 'respawn' }, sim.state.time); }
         }
         blendState(prev, sim.state, hold / STEP, draw, road); events = [...events, ...queue.drain()];
-        if (sim.state.mode === 'finished') ui.message(`Finished in ${Math.floor(sim.state.time / 60)}:${String(Math.floor(sim.state.time % 60)).padStart(2, '0')}. R to ride again`);
+        if (demo) { if (sim.state.mode === 'finished') jump(DEMO, 30, 'teleport'); events = []; }
+        else {
+          log.add(draw, events, dt * rate);
+          // Let the rider roll out under the finish gate before the results come up.
+          if (sim.state.mode === 'finished' && screen === 'ride' && (done += dt) > 2) { ui.results(log.result, keep ? records.offer(log.result, recorder.data) : null); ui.best(records.best, !!records.ghost); show('results'); }
+        }
       }
-    } else input.poll();
+    } else if (input.riding) input.poll();
+    ui.rival(rival && !demo && settings.values.ghost > 0 && draw.mode !== 'finished' ? rival.gap(draw.time, draw.s) : null);
     const info: FrameInfo = { dt, time, ride: draw, events, paused };
     view.updateAtmosphere(draw.s / road.length, draw);
     for (const s of systems) s.update(info);
@@ -82,7 +120,11 @@ async function start() {
   }
 
   w.__info = { backend: (view.renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2' };
-  jump(startS, startV, 'start');
+  ui.best(records.best, !!records.ghost);
+  if (wanted || !debug) {
+    if (wanted === 'results') ui.results({ time: 182.31, score: 36297, top: 51.4, drifts: 4, longest: 3.2, nearMisses: 2, crashes: 1, rush: 41, splits: [33.2, 71.9, 111.4, 152.8, 182.31] }, { newTime: true, newScore: false, before: { time: 185.02, score: 37120, splits: [33.0, 72.4, 113.9, 154.6, 185.02] } });
+    show(wanted ?? 'title'); jump(wanted && debug ? startS : DEMO, wanted && debug ? startV : 30, 'teleport');
+  } else jump(startS, startV, 'start');
   document.getElementById('loading')?.remove();
   if (shot > 0) {
     // One exact step per drawn frame, whatever the machine's speed.

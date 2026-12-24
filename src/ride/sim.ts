@@ -137,7 +137,7 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
 
   function endSlide(emit: (e: GameEvent) => void) {
     const c = road.corners[m.slideCorner];
-    let quality = 0;
+    let quality = 0, points = 0;
     if (c && m.slideClean && m.slideTime >= T.score.minSlide && !run.slid.has(m.slideCorner)) {
       // Good drifts carry speed out of the bend, stay on it for most of its length, and hold a tidy line.
       const kept = smoothstep(0.7, 0.97, st.speed / Math.max(m.slideEntry, 1)), line = smoothstep(-3.2, 0.3, st.d * c.dir);
@@ -148,12 +148,12 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
     }
     if (quality > 0.1) {
       run.slid.add(m.slideCorner);
-      st.score += T.score.slide * quality * st.multiplier;
+      points = T.score.slide * quality * st.multiplier; st.score += points;
       st.multiplier = Math.min(T.score.max, st.multiplier + T.score.slideFlow * quality);
     } else loseFlow(T.score.loseSlide);
     st.slideDir = 0; m.tuckLock = T.slide.tuckDelay;
     if (m.slideBend >= T.boost.minDrift) m.waiting = Math.min(T.boost.maxTime, m.slideBend * T.boost.perDrift);
-    emit({ type: 'slideEnd', duration: m.slideTime, quality });
+    emit({ type: 'slideEnd', duration: m.slideTime, quality, points });
   }
 
   function updateSlide(dt: number, input: InputState, steer: number, emit: (e: GameEvent) => void) {
@@ -229,8 +229,8 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
       if (m.near[i] < 0.3) return;
     } else if (!(m.near[i] > 0.05 && gap >= N.nearGap)) { m.near[i] = 0; return; }
     m.near[i] = 0; m.nearLock[i] = st.s + N.nearEvery;
-    if (st.s > run.banked - 1) st.score += N.nearMiss * st.multiplier;
-    emit({ type: 'nearMiss', side, edge, clearance: gap });
+    const points = st.s > run.banked - 1 ? N.nearMiss * st.multiplier : 0; st.score += points;
+    emit({ type: 'nearMiss', side, edge, clearance: gap, points });
     m.nearWait = T.boost.nearWait; st.momentum = Math.min(1, st.momentum + T.momentum.nearMiss);
   }
 

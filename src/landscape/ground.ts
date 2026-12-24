@@ -72,7 +72,7 @@ export const groundColor: N = Fn(([rockiness, snow]: [N, N]) => {
   // Rock: cold grey, darker in cracks, with long pale and dark beds.
   const beds = tile.sample(vec2(p.x.add(p.z).mul(1 / 2300), p.y.add(blotch.mul(50)).mul(1 / 260))).z;
   const grit = rockDetail(n, float(4.3)).w;
-  const rock = mix(vec3(0.012, 0.015, 0.023), vec3(0.108, 0.114, 0.132), big.mul(0.6).add(beds.mul(0.4)).sub(0.30).mul(2.3).clamp()).mul(fine.mul(1.5).add(0.25)).mul(grit.mul(1.1).add(0.45));
+  const rock = mix(vec3(0.058, 0.063, 0.077), vec3(0.185, 0.192, 0.210), big.mul(0.6).add(beds.mul(0.4)).sub(0.30).mul(2.3).clamp()).mul(fine.mul(1.3).add(0.40)).mul(grit.mul(0.9).add(0.55));
   const heath = mix(vec3(0.022, 0.025, 0.020), vec3(0.072, 0.056, 0.034), patch.mul(0.7).add(crumb.mul(0.3))).mul(fine.mul(0.7).add(0.65));
   const stones = mix(vec3(0.045, 0.047, 0.052), vec3(0.10, 0.10, 0.105), fine); // scree
   const steep = smoothstep(0.86, 0.68, up.add(patch.sub(0.5).mul(0.12)));
@@ -86,7 +86,7 @@ export const groundColor: N = Fn(([rockiness, snow]: [N, N]) => {
   const edge = fwidth(cover).mul(0.8).max(0.04); // crisp up close, an honest average far away: no sparkle
   const dry = mix(bare, white, smoothstep(edge.negate(), edge, cover.sub(0.02)));
   const shore = smoothstep(1.0, 4.0, p.y.add(crumb.mul(2))); // wet, dark band at the waterline
-  return dry.mul(shore.mul(0.7).add(0.3)).mul(skyVisibility.mul(0.45).add(0.55));
+  return dry.mul(shore.mul(0.7).add(0.3)).mul(skyVisibility.mul(0.2).add(0.8));
 });
 
 /** Heights for shaders, metres, as a filterable half-float texture of one level. */

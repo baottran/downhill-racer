@@ -3,6 +3,8 @@ import type { RideMode, RideState, RoadQuery, TimedEvent } from './types.ts';
 import { blendState, createRideState, deriveWorld } from './ride-state.ts';
 
 const FIELDS = ['time', 's', 'd', 'speed', 'yaw', 'lean', 'tuck', 'brake', 'slide', 'slideDir', 'slideAngle', 'boost', 'momentum', 'rush', 'push', 'wobble', 'grip', 'crashTime', 'score', 'multiplier'] as const;
+/** Saved ghosts carry this, so one from an older layout is dropped rather than misread. */
+export const LAYOUT = FIELDS.join();
 export interface ReplayData { hz: number; frames: number[][]; modes: RideMode[]; events: TimedEvent[] }
 
 export class Recorder {

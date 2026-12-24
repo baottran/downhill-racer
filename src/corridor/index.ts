@@ -8,6 +8,7 @@ import { groundColor, mountainShadow, skyVisibility } from '../landscape/ground.
 import { clamp, fbm, lerp, noise3, rng, smoothstep as ss } from '../core/noise.ts';
 import { HALF_WIDTH } from '../core/road.ts';
 import { asphaltTextures } from './asphalt.ts';
+import { buildGates } from './gates.ts';
 import { buildRush } from './rush.ts';
 import { cover, LAMP_EVERY, STREET, STREET_EVERY } from '../core/galleries.ts';
 type N = any;
@@ -132,6 +133,9 @@ export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuer
       steel.emissiveNode = skyBase(vec3(rr.x, rr.y.abs(), rr.z)).mul(float(1).sub(max((normalWorld as N).dot(eye.negate()), 0)).pow(4).mul(0.45).add(0.05));
 
       const HALF = 6, w = { x: 0, y: 0, z: 0 }, centre = new THREE.Vector3();
+      // Outside the hairpins the bank climbs to meet a snowfield. Snow on it hides the join.
+      const [h0, h1] = [road.corners.find((c) => c.radius < 40)!.start - 90, road.corners.findLast((c) => c.radius < 40)!.end + 40];
+      const bank = (s: number, side: -1 | 1, type: EdgeType) => (type === 'rail' && terrain.height(road.toWorld(s, side * 34).x, road.toWorld(s, side * 34).z) > road.sample(s).y - 4 ? ss(h0, h0 + 40, s) * (1 - ss(h1 - 40, h1, s)) : 0);
       const isRock = (s: number, side: -1 | 1) => { let n = 0; for (let i = -2; i <= 2; i++) if (road.edge(s + i * 1.5, side).type === 'rock') n++; return n / 5; };
       for (let s0 = -CHUNK; s0 < road.length + CHUNK; s0 += CHUNK) {
         const p = road.sample(s0 + CHUNK / 2); centre.set(p.x, p.y, p.z);
@@ -166,14 +170,15 @@ export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuer
               const q = road.sample(s); w.x += q.right.x * push; w.z += q.right.z * push;
               y += (1 - rock) * amp * n * 0.45;
               const t = ss(off + Math.min(5, (ext - off) * 0.15), ext, a); if (t > 0) y = lerp(y, terrain.height(w.x, w.z), t);
-              if (c === cols - 1) y -= 1.2; // tuck the outer lip under the far terrain
+              if (c === cols - 1) y -= road.edge(s, side).type === 'snow' ? 0.25 : 1.2; // tuck the outer lip under the far terrain
             }
             out[0] = w.x; out[1] = y; out[2] = w.z;
           }, { aRoofed: { size: 1, fn: (r, c) => [cover(s0 + r) * (1 - ss(0.5, 4, dist(s0 + r, c) - road.edge(s0 + r, side).offset))] }, aKind: { size: 3, fn: (r, c) => {
             const s = s0 + r, e: EdgeType = road.edge(s, side).type, b = dist(s, c) - road.edge(s, side).offset, rock = isRock(s, side);
             // Old snow lies in patches along the foot of the wall and on the outer verge.
             const at = road.toWorld(s, side * dist(s, c)), drift = ss(-0.05, 0.3, noise3(at.x * 0.09, 3, at.z * 0.09)) * ss(-0.25, 0.1, b) * (1 - ss(0.12, 0.42, b));
-            return [rock * ss(0.05, 0.4, b), e === 'snow' ? 1.2 : lerp(-0.1, 0, ss(0, 6, b)) - rock * 0.05 + drift * 0.9 * (1 - s / road.length * 0.8), (e === 'snow' ? 1 - ss(-0.5, 0.1, b) : 1 - ss(0.2, 1.6, b)) * (1 - drift)];
+            return [rock * ss(0.05, 0.4, b), e === 'snow' ? 1.2 * (1 - ss(0.35, 0.92, dist(s, c) / road.extent(s, side))) : // thins out before the strip ends, so the join does not show
+               lerp(-0.1, 0, ss(0, 6, b)) - rock * 0.05 + drift * 0.9 * (1 - s / road.length * 0.8) + bank(s, side, e) * ss(1.5, 7, b), (e === 'snow' ? 1 - ss(-0.5, 0.1, b) : 1 - ss(0.2, 1.6, b)) * (1 - drift)];
           } } }, centre, side < 0), sideMat);
 
           // Rails: one strip per unbroken run inside this chunk.
@@ -244,7 +249,7 @@ export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuer
       instanced(pebble, stone, stones);
       const ice = new THREE.MeshStandardNodeMaterial({ roughness: 0.9 }); ice.colorNode = vec3(0.55, 0.63, 0.76);
       instanced(pebble, ice, lumps);
-      buildRush(group, road, place, instanced);
+      buildRush(group, road, place, instanced); buildGates(group, road, place, instanced);
       if (boards.length) instanced(new THREE.BoxGeometry(1.1, 0.5, 0.03), board, boards);
     },
     update() {},

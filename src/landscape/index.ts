@@ -5,7 +5,7 @@ import type { RoadQuery, System, TerrainQuery } from '../core/types.ts';
 import type { View } from '../render/pipeline.ts';
 import { atmo, hazeAmount, hazeColor, skyBase, worldPos } from '../render/sky.ts';
 import { clamp, rng } from '../core/noise.ts';
-import { detailTile, groundColor, heightTexture, mountainShadow, reliefNormal, skyVisibility, useBakedMaps } from './ground.ts';
+import { bakedNormal, detailTile, groundColor, heightTexture, mountainShadow, reliefNormal, skyVisibility, useBakedMaps } from './ground.ts';
 import { decodeTree, DOMAIN, loadTerrain, type BakedTerrain, type TerrainLevel } from './terrain.ts';
 type N = any;
 
@@ -52,8 +52,11 @@ export function createLandscape(view: View, road: RoadQuery, terrain: TerrainQue
 
     const mat = new THREE.MeshStandardNodeMaterial({ roughness: 1 });
     mat.normalNode = (cameraViewMatrix as N).mul(vec4(reliefNormal, 0)).xyz.normalize();
-    mat.colorNode = groundColor(float(0), float(0));
-    mat.aoNode = skyVisibility;
+    // The ploughed summit lies in an open snowfield, so the snowbanks beside the road have something to run into.
+    const top = road.sample(-60), low = road.sample(road.sections[0].end - 60), from = vec2(top.x, top.z), along = vec2(low.x - top.x, low.z - top.z);
+    const off: N = (worldPos as N).xz.sub(from), t = off.dot(along).div(along.dot(along)).clamp();
+    mat.colorNode = groundColor(float(0), smoothstep(300, 60, off.sub(along.mul(t)).length()).mul(smoothstep(0.86, 0.95, bakedNormal.y)).mul(0.75)); // flat ground only: the faces keep their rock
+    mat.aoNode = skyVisibility.mul(0.65).add(0.35); // light also bounces off the snow opposite
     (mat as N).receivedShadowNode = mountainShadow;
 
     // Merge far, sparse pieces to keep draw calls down.

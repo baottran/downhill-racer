@@ -9,7 +9,7 @@ import { createMotion, type Motion } from './motion.ts';
 import { createSparks } from './sparks.ts';
 import { createRig, type Rig } from './skeleton.ts';
 
-export interface RiderSystem extends System { readonly motion: Motion; readonly rig: Rig; readonly root: THREE.Group; readonly triangles: number }
+export interface RiderSystem extends System { readonly motion: Motion; readonly rig: Rig; readonly root: THREE.Group; readonly triangles: number; readonly figure: THREE.BufferGeometry }
 
 /** `road` is optional. With it, the head turns towards the next bend before the body leans. */
 export function createRider(view: Pick<View, 'world'>, road?: RoadQuery): RiderSystem {
@@ -23,7 +23,7 @@ export function createRider(view: Pick<View, 'world'>, road?: RoadQuery): RiderS
   let sample: RoadSample | undefined, still = 0;
   const count = (g: THREE.BufferGeometry) => g.index!.count / 3;
   return {
-    motion, rig, root, triangles: count(body.geometry) + count(board.mesh.geometry),
+    motion, rig, root, figure: body.geometry, triangles: count(body.geometry) + count(board.mesh.geometry),
     update({ ride, dt, time, events, paused }: FrameInfo) {
       if (paused) dt = 0; else still = time;
       root.position.copy(ride.position as THREE.Vector3);

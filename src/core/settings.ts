@@ -2,8 +2,9 @@ export interface SettingsValues {
   blur: number; shake: number; roll: number; fov: number; // 0-1.5, 1 = as designed
   master: number; effects: number; music: number;         // 0-1
   resolution: number;                                     // scene scale, 0.5-1
+  ghost: number;                                          // 1 = race your best run
 }
-export const DEFAULTS: SettingsValues = { blur: 1, shake: 1, roll: 1, fov: 1, master: 0.8, effects: 1, music: 0.6, resolution: 0.7 };
+export const DEFAULTS: SettingsValues = { blur: 1, shake: 1, roll: 1, fov: 1, master: 0.8, effects: 1, music: 0.6, resolution: 0.7, ghost: 1 };
 export const COMFORT: Partial<SettingsValues> = { blur: 0.35, shake: 0, roll: 0.25, fov: 0.3 };
 const KEY = 'downhill.settings';
 

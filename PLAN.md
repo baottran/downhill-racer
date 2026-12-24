@@ -152,7 +152,8 @@ screen, download under 25 MB, playable within 8 s, no frame over 33 ms after the
 plays it, then finish the stretch for Gate 2. Measured at 1440p in headless Chrome: 9-10 ms GPU median at five spots,
 steady 60 fps over a 25 s live ride, production build 7.7 MB.
 Known issues: near-black rock face near s=2200 and the first hairpin; jagged lip behind the first hairpin (s=3520);
-400 draw calls at the summit (target 300); no title screen, controls help, settings screen, score display, best time or visible finish line yet.
+417 draw calls at the summit with a ghost (target 300).
+The game shell is in: title over a live ride, first-run hints, pause, settings, score and pop-ups, start and finish gates, results with splits, saved bests, and a ghost of the best run (15 frames a second, about 290 KB in browser storage, live gap on screen).
 Since play-testing: drift, two-phase boost, momentum level, galleries. A clean scripted run is now about 3:02, top 185 km/h; GPU median 10-12 ms.
 
 **Phase 0A: contract (main session, serial).** Git, project setup, renderer stress test,
@@ -215,4 +216,4 @@ detail; tumble animation; village detail; hairpins; run length down to 3 km.
 
 ## Later
 
-Ghost of your best run, Alpine tunnel and Sierra golden-hour roads, traffic, endless mode, mobile.
+Alpine tunnel and Sierra golden-hour roads, traffic, endless mode, mobile.
