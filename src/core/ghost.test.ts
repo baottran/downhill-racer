@@ -43,3 +43,16 @@ test('the ghost is kept with the best time, and a slower run does not replace it
   // A whole run must fit comfortably in browser storage, which holds about 5 million characters.
   assert.ok(JSON.stringify(rec.data).length / 40 * 300 < 1_500_000);
 });
+test('the ghost is always the fastest run: across tabs, failed saves and lost ghosts', () => {
+  const run = (time: number) => ({ ...RunLog.blank(), time, score: 1, splits: [time] }), tape = (n: number) => ({ ...rec.data, frames: rec.data.frames.slice(0, n), modes: rec.data.modes.slice(0, n) });
+  const data: Record<string, string> = {}; let full = false;
+  const at = { getItem: (k: string) => data[k] ?? null, setItem: (k: string, v: string) => { if (full && k.includes('ghost')) throw new Error('full'); data[k] = v; } };
+  const a = new Records('t', at), b = new Records('t', at), len = (r: Records) => r.ghost?.frames.length;
+  a.offer(run(100), tape(10)); b.offer(run(110), tape(11)); assert.equal(len(b), 10); // the other tab's faster run stands
+  b.offer(run(90), tape(9)); a.refresh(); assert.equal(len(a), 9);
+  full = true; a.offer(run(80), tape(8)); a.refresh(); assert.equal(len(a), 8); // could not be saved, still raced
+  full = false; const c = new Records('t', at); assert.equal(len(c), 9); c.offer(run(85), tape(7)); assert.equal(len(c), 7); // better than the old ghost that is left
+  data['downhill.ghost.t'] = 'broken'; const d = new Records('t', at); assert.equal(d.ghost, null); d.offer(run(120), tape(12)); assert.equal(len(d), 12);
+  assert.equal(d.best!.time, 80);
+  const old = JSON.parse(data['downhill.ghost.t']); delete old.time; data['downhill.ghost.t'] = JSON.stringify(old); assert.equal(len(new Records('t', at)), 12); // saved before times were kept
+});

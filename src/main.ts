@@ -66,6 +66,7 @@ async function start() {
     for (const y of systems) y.reset?.(reason, draw);
     if (reason === 'respawn') return;
     log.clear(); recorder.clear(); done = 0;
+    if (reason !== 'teleport') records.refresh();
     const run = reason === 'teleport' ? null : stand ?? (startS === 0 ? records.ghost : null);
     rival = run && new Ghost(run, road, startS, num('lead', 0)); ghost.race(rival);
     if (!demoing()) recorder.step(sim.state);

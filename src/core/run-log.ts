@@ -29,26 +29,34 @@ const store = (): Store | null => { try { return typeof localStorage === 'undefi
 
 export class Records {
   best: Best | null = null;
-  /** The best run itself, to race against. */
+  /** The fastest recorded run, to race against. */
   ghost: ReplayData | null = null;
+  private ghostTime = Infinity;
   private key: string;
   private at: Store | null;
-  constructor(road: string, at: Store | null = store()) {
-    this.key = `downhill.best.${road}`; this.at = at;
-    try {
-      const v = JSON.parse(at?.getItem(this.key) ?? 'null');
-      if (v && Number.isFinite(v.time) && Number.isFinite(v.score) && Array.isArray(v.splits)) this.best = v;
-      const g = JSON.parse(at?.getItem(this.ghostKey) ?? 'null');
-      if (this.best && g?.fields === LAYOUT && g.run?.frames?.length > 1 && g.run.modes?.length === g.run.frames.length && g.run.hz > 0) this.ghost = g.run;
-    } catch { /* damaged or blocked: start afresh */ }
-  }
+  constructor(road: string, at: Store | null = store()) { this.key = `downhill.best.${road}`; this.at = at; this.refresh(); }
   private get ghostKey(): string { return this.key.replace('.best.', '.ghost.'); }
+  private read(key: string): any { try { return JSON.parse(this.at?.getItem(key) ?? 'null'); } catch { return null; } } // damaged or blocked: as if empty
+  private write(key: string, v: unknown): void { try { this.at?.setItem(key, JSON.stringify(v)); } catch { /* kept until the page closes */ } }
+
+  /** Takes in anything better from storage: another tab may have saved a faster run. Never swaps a better one for a worse one. */
+  refresh(): void {
+    const v = this.read(this.key);
+    if (v && Number.isFinite(v.time) && Number.isFinite(v.score) && Array.isArray(v.splits)) this.merge(v);
+    const g = this.read(this.ghostKey), time = g?.time ?? this.best?.time; // the first ghosts were saved without their time
+    if (g?.fields === LAYOUT && g.run?.frames?.length > 1 && g.run.modes?.length === g.run.frames.length && g.run.hz > 0 && time < this.ghostTime) { this.ghost = g.run; this.ghostTime = time; }
+  }
   /** Best time and best score are kept apart; splits belong to the best time. */
+  private merge(r: Best): void {
+    const b = this.best, faster = !b || r.time < b.time;
+    this.best = { time: faster ? r.time : b.time, score: b ? Math.max(b.score, r.score) : r.score, splits: faster ? [...r.splits] : b.splits };
+  }
   offer(r: RunResult, run: ReplayData | null = null): Verdict {
+    this.refresh();
     const before = this.best, newTime = !before || r.time < before.time, newScore = !before || r.score > before.score;
-    this.best = { time: newTime ? r.time : before!.time, score: newScore ? r.score : before!.score, splits: newTime ? [...r.splits] : before!.splits };
-    if (newTime) { this.ghost = run; try { this.at?.setItem(this.ghostKey, run ? JSON.stringify({ fields: LAYOUT, run }) : 'null'); } catch { /* kept until the page closes */ } }
-    try { this.at?.setItem(this.key, JSON.stringify(this.best)); } catch { /* not saved */ }
+    this.merge(r); this.write(this.key, this.best);
+    // Compared with the ghost's own time, so a lost or unreadable ghost is replaced by the next run you finish.
+    if (run && r.time < this.ghostTime) { this.ghost = run; this.ghostTime = r.time; this.write(this.ghostKey, { fields: LAYOUT, time: r.time, run }); }
     return { newTime, newScore, before };
   }
 }
