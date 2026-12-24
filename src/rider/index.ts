@@ -1,29 +1,47 @@
-// Placeholder rider: simple shapes that show stance and lean. The Rider agent replaces this.
+// The rider: a posed, suited figure on a longboard, with sparks from the glove.
 import * as THREE from 'three/webgpu';
-import type { FrameInfo, System } from '../core/types.ts';
-import { keepSharp, type View } from '../render/pipeline.ts';
+import type { FrameInfo, RoadQuery, RoadSample, System, Vec3 } from '../core/types.ts';
+import { clamp } from '../core/noise.ts';
+import type { View } from '../render/pipeline.ts';
+import { buildBoard } from './board.ts';
+import { buildFigure, paintedMaterial } from './figure.ts';
+import { createMotion, type Motion } from './motion.ts';
+import { createSparks } from './sparks.ts';
+import { createRig, type Rig } from './skeleton.ts';
 
-export function createRider(view: View): System {
-  const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
-  const mat = (color: number, roughness = 0.85) => { const m = new THREE.MeshStandardNodeMaterial({ color, roughness }); m.mrtNode = keepSharp; return m; };
-  const add = (g: THREE.BufferGeometry, m: THREE.Material, p: [number, number, number], parent: THREE.Object3D) => { const o = new THREE.Mesh(g, m); o.position.set(...p); o.castShadow = true; parent.add(o); return o; };
-  const board = add(new THREE.BoxGeometry(0.24, 0.02, 0.98), mat(0x3a2415), [0, 0.12, 0], root);
-  for (const z of [-0.33, 0.33]) for (const x of [-0.1, 0.1]) add(new THREE.CylinderGeometry(0.036, 0.036, 0.05, 16).rotateZ(Math.PI / 2), mat(0x887755), [x, -0.084, z], board);
-  const legs = [-0.22, 0.24].map((z) => add(new THREE.CapsuleGeometry(0.085, 0.55, 6, 12), mat(0x141b2b), [0, 0.42, z], body));
-  const torso = add(new THREE.CapsuleGeometry(0.19, 0.42, 8, 16), mat(0xbdb39c), [0, 0.98, 0], body);
-  const head = add(new THREE.SphereGeometry(0.145, 24, 16), mat(0xe09a10, 0.35), [0, 1.42, -0.05], body);
-  view.world.add(root);
-  const m = new THREE.Matrix4(), r = new THREE.Vector3(), u = new THREE.Vector3(), f = new THREE.Vector3();
+export interface RiderSystem extends System { readonly motion: Motion; readonly rig: Rig; readonly root: THREE.Group; readonly triangles: number }
+
+/** `road` is optional. With it, the head turns towards the next bend before the body leans. */
+export function createRider(view: Pick<View, 'world'>, road?: RoadQuery): RiderSystem {
+  const root = new THREE.Group(), rig = createRig(), motion = createMotion(rig), material = paintedMaterial(), board = buildBoard(material);
+  // Bones stay out of the scene at the origin; the mesh carries the position.
+  const body = new THREE.SkinnedMesh(buildFigure(rig.joints), material);
+  body.bindMode = THREE.DetachedBindMode; body.bind(rig.skeleton, new THREE.Matrix4()); body.castShadow = body.receiveShadow = true; body.frustumCulled = false;
+  root.add(body, board.mesh); view.world.add(root);
+  const sparks = createSparks(view.world);
+  const m = new THREE.Matrix4(), f = new THREE.Vector3(), glove = new THREE.Vector3(), hit = new THREE.Vector3();
+  let sample: RoadSample | undefined, still = 0;
+  const count = (g: THREE.BufferGeometry) => g.index!.count / 3;
   return {
-    update({ ride }: FrameInfo) {
-      r.copy(ride.right as THREE.Vector3); u.copy(ride.up as THREE.Vector3); f.copy(ride.forward as THREE.Vector3).negate();
-      root.position.copy(ride.position as THREE.Vector3); root.quaternion.setFromRotationMatrix(m.makeBasis(r, u, f));
-      board.rotation.set(0, -ride.slideAngle, -ride.lean * 0.18);
-      const crouch = Math.max(ride.tuck, ride.slide * 0.9);
-      body.rotation.set(0, -ride.slideAngle * 0.6, -ride.lean * (0.35 + 0.35 * ride.slide));
-      for (const l of legs) { l.scale.y = 1 - crouch * 0.45; l.position.y = 0.42 - crouch * 0.12; }
-      torso.position.y = 0.98 - crouch * 0.42; torso.rotation.x = -crouch * 1.2; torso.position.z = -crouch * 0.12;
-      head.position.set(0, 1.42 - crouch * 0.66, -0.05 - crouch * 0.42);
+    motion, rig, root, triangles: count(body.geometry) + count(board.mesh.geometry),
+    update({ ride, dt, time, events, paused }: FrameInfo) {
+      if (paused) dt = 0; else still = time;
+      root.position.copy(ride.position as THREE.Vector3);
+      root.quaternion.setFromRotationMatrix(m.makeBasis(ride.right as THREE.Vector3, ride.up as THREE.Vector3, f.copy(ride.forward as THREE.Vector3).negate()));
+      let bend = 0;
+      if (road && ride.speed > 3) { sample = road.sample(Math.min(road.length, ride.s + clamp(ride.speed * 1.1, 8, 34)), sample); bend = clamp(sample.curvature * 11, -0.45, 0.45); }
+      motion.update(ride, dt, still, bend); board.update(motion.deck, motion.base, motion.steer, motion.spin); root.updateMatrixWorld();
+      if (paused) return;
+      glove.copy(motion.glove).applyQuaternion(root.quaternion).add(root.position);
+      let source: Vec3 = glove;
+      if (motion.planted > 0.6 && ride.speed > 3) sparks.glove(glove, ride, motion.planted * clamp(ride.speed / 14, 0.25, 1), dt, still);
+      for (const e of events) if (e.type === 'scrape' && e.edge === 'rail') {
+        hit.copy(root.position).addScaledVector(ride.right as THREE.Vector3, e.side * Math.min(0.6, e.side > 0 ? ride.clearRight : ride.clearLeft)).addScaledVector(ride.up as THREE.Vector3, 0.55);
+        sparks.rail(hit, ride, e.side, e.force); if (motion.planted <= 0.6) source = hit;
+      }
+      sparks.update(ride, dt, still, source);
     },
+    reset() { motion.reset(); sparks.reset(); },
+    dispose() { root.removeFromParent(); sparks.mesh.removeFromParent(); sparks.light.removeFromParent(); body.geometry.dispose(); board.mesh.geometry.dispose(); material.dispose(); },
   };
 }
