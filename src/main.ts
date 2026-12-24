@@ -28,7 +28,7 @@ async function start() {
   const terrain = placeholderTerrain(road), sim = createRideSim(road), ui = createUi(app, road);
   const replay = q.has('replay') ? new Replay(await (await fetch('/data/replay.json')).json(), road) : null;
   // The camera goes first: it also keeps the world centred on the rider.
-  const systems: System[] = [createCamera(view, road, settings), createLandscape(view, road, terrain), createCorridor(view, road, terrain), createRider(view), createAudio(settings), ui];
+  const systems: System[] = [createCamera(view, road, settings), createLandscape(view, road, terrain), createCorridor(view, road, terrain), createRider(view), createAudio(settings, road), ui];
   for (const s of systems) await s.init?.();
   if (q.get('hud') === '0') app.classList.add('clean');
 
