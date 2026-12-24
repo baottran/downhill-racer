@@ -24,7 +24,7 @@ export function createTrails(view: View): System {
     return (cameraProjectionMatrix as N).mul((cameraViewMatrix as N).mul((vec4 as N)(p.add(q.sub(p).cross(to).normalize().mul(edge).mul(wide)), 1)));
   })();
   m.colorNode = vec3(0.75, 1.15, 1.7).mul(varying(age.oneMinus().mul(0.8).add(0.2)) as N) as N;
-  m.mrtNode = mrt({ velocity: vec4(0, 0, 1, float(1)) }) as N;
+  m.mrtNode = mrt({ velocity: vec4(0, 0, 1, float(0)) /* 0: no ink outline */ }) as N;
   const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; view.world.add(mesh);
   // World positions, newest first. The head moves every frame; a point is laid down each GAP metres.
   const path = [0, 1].map(() => new Float64Array(POINTS * 3)); let fresh = true;

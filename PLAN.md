@@ -153,6 +153,12 @@ Scanned rock, snow, gravel, asphalt and cloth are on the whole road (`src/render
 (`DRESSED` in `src/corridor/props.ts`) until the user approves the look; then widen that range and re-measure.
 Graphics quality: Low, Medium, High (`QUALITY` in `src/core/settings.ts`). Sources: `ASSETS.md`.
 
+## Cartoon look (2026-12-24)
+
+A second drawing style over the same snowy dusk: ink outlines, two flat tones on the rider, painted scenery, sunbeams, comic speed lines
+(`src/render/cartoon.ts`). Switched in Settings and on by default while the user tests it (`cartoon` in `src/core/settings.ts`).
+`&look=real|cartoon` picks one for screenshots and timing. Materials that should not be outlined write 0 as the fourth velocity value.
+
 ## Build phases and subagents
 
 **Status, 2026-12-24:** phases 0A and 0B are done and merged; the 10-second stretch is started. Next: Gate 1, the user

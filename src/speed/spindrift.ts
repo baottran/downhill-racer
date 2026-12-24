@@ -26,7 +26,7 @@ export function createSpindrift(view: View, settings: Settings): System {
   })();
   // Always a little brighter than the sky behind, or it would read as dirt.
   m.colorNode = mix((atmo.horizon as N).mul(0.9).add(0.06), (atmo.horizon as N).mul(1.5).add(vec3(0.16, 0.19, 0.22)), varying(seed.w.mul(seed.w)) as N) as N;
-  m.mrtNode = mrt({ velocity: vec4(0, 0, 1, float(1)) }) as N; // they carry their own streak
+  m.mrtNode = mrt({ velocity: vec4(0, 0, 1, float(0)) /* 0: no ink outline */ }) as N; // they carry their own streak
   const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; view.scene.add(mesh); // follows the camera, so it has no place in the world
   const cam = new THREE.Vector3(), part = (v: number) => v - Math.floor(v);
   return {

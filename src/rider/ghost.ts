@@ -1,6 +1,6 @@
 // Draws the ghost of the best run: the same rider, made of cold light. It never blocks the view of the road or of the player.
 import * as THREE from 'three/webgpu';
-import { float, mix, mrt, normalLocal, normalView, positionLocal, positionViewDirection, smoothstep as ramp, uniform, uv, vec3 } from 'three/tsl';
+import { float, mix, mrt, normalLocal, normalView, positionLocal, positionViewDirection, smoothstep as ramp, uniform, uv, vec3, vec4 } from 'three/tsl';
 import type { FrameInfo, RideState, System } from '../core/types.ts';
 import { smoothstep } from '../core/noise.ts';
 import { keepSharp, type View } from '../render/pipeline.ts';
@@ -31,7 +31,7 @@ export function createGhost(view: Pick<View, 'world' | 'camera' | 'toScene'>, fi
   }
   // It mostly rides your own line, hidden behind you, so a thin beam stands over it.
   const glow = uniform(0), ray = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }), at: N = uv();
-  ray.colorNode = vec3(0.45, 1.35, 2.1) as N; ray.mrtNode = keepSharp;
+  ray.colorNode = vec3(0.45, 1.35, 2.1) as N; ray.mrtNode = mrt({ velocity: vec4(0, 0, 1, float(0)) }) as N;
   ray.opacityNode = ramp(0.5, 0.1, at.x.sub(0.5).abs()).mul(ramp(1, 0.15, at.y)).mul(ramp(0, 0.06, at.y)).mul(glow) as N;
   const beam = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), ray); beam.frustumCulled = false; beam.renderOrder = 12; view.world.add(beam);
   root.name = 'ghost'; view.world.add(root);

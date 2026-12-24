@@ -3,9 +3,10 @@ export interface SettingsValues {
   master: number; effects: number; music: number;         // 0-1
   resolution: number;                                     // scene scale, 0.5-1
   quality: number;                                        // 0 low, 1 medium, 2 high
+  cartoon: number;                                        // 1 = drawn look, 0 = realistic
   ghost: number;                                          // 1 = race your best run
 }
-export const DEFAULTS: SettingsValues = { blur: 1, shake: 1, roll: 1, fov: 1, master: 0.8, effects: 1, music: 0.6, resolution: 0.7, quality: 1, ghost: 1 };
+export const DEFAULTS: SettingsValues = { blur: 1, shake: 1, roll: 1, fov: 1, master: 0.8, effects: 1, music: 0.6, resolution: 0.7, quality: 1, cartoon: 1, ghost: 1 };
 /** What each graphics level means. Picking one also sets the sharpness slider, which can then be moved on its own. width: most pixels drawn across. */
 export const QUALITY = [
   { name: 'Low', resolution: 0.55, shade: 0.35, shadow: 512, plants: 0.35, width: 1920 },

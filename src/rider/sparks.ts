@@ -27,7 +27,7 @@ export function createSparks(parent: THREE.Object3D) {
   m.colorNode = mix(vec3(2.4, 0.42, 0.04), vec3(11, 5.4, 1.5), heat.mul(along.mul(0.6).add(0.4)).clamp()).mul(heat.mul(0.85).add(0.15)) as N;
   // Streaks already show their own motion, so no blur touches them (z marks sharp, as on the rider). Blurring points this
   // small and bright breaks them into a lattice.
-  m.mrtNode = mrt({ velocity: vec4(0, 0, 1, float(1)) }) as N;
+  m.mrtNode = mrt({ velocity: vec4(0, 0, 1, float(0)) /* 0: no ink outline */ }) as N;
   const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.castShadow = false; parent.add(mesh);
   const light = new THREE.PointLight(0xff8a35, 0, 5, 2); parent.add(light); // always present: adding a light later would rebuild every material
 

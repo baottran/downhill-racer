@@ -25,6 +25,7 @@ import { createUi, type Screen } from './ui/index.ts';
 
 // Debug options: ?s=2400 start there  &speed=30 rolling (m/s)  &auto=1 scripted driver  &replay=1 recorded run
 //   &ghost=1 race the recorded run, &lead=1 seconds ahead  &rate=6 fast-forward  &keep=1 save the result anyway
+//   &look=real|cartoon picks the drawing style without saving it
 //   &screen=title|pause|settings|results opens that screen (any of these options skips the title otherwise)
 //   &shot=90 step exactly 90 frames, then hold still for a screenshot  &hud=0  &gl=1 WebGL2  &fx=ao,taau,blur,bloom
 const q = new URLSearchParams(location.search), num = (k: string, d: number) => (q.has(k) ? Number(q.get(k)) : d);
@@ -35,6 +36,7 @@ const DEMO = 2215;
 
 async function start() {
   const app = document.getElementById('app')!, road = createRoad(), settings = new Settings(), input = new Input(), queue = new EventQueue();
+  if (q.has('look')) settings.values.cartoon = +(q.get('look') === 'cartoon'); // for this visit only
   const view = await createView(app, settings, { webgl: q.get('gl') === '1', fx: q.get('fx') ?? undefined });
   const [terrain] = await Promise.all([loadTerrain(road), loadSurfaces()]), sim = createRideSim(road), log = new RunLog(), records = new Records('fjord');
   const ui = createUi(app, road, settings, {

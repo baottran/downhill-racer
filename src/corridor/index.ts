@@ -7,6 +7,7 @@ import { quality, type Settings } from '../core/settings.ts';
 import { atmo, skyBase, worldPos } from '../render/sky.ts';
 import { glowSide, groundSurface, mountainShadow, skyVisibility } from '../landscape/ground.ts';
 import { contactShade, setContact } from './contact.ts';
+import { cartoon } from '../render/cartoon.ts';
 import { scan, scanAll } from '../render/surfaces.ts';
 import { buildProps, loadProps } from './props.ts';
 import { clamp, fbm, lerp, noise3, rng, smoothstep as ss } from '../core/noise.ts';
@@ -82,6 +83,8 @@ export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuer
     const puddle = smoothstep(0.44, 0.56, wetN.add(smoothstep(2.0, 3.6, d.abs()).mul(0.16))).mul(smoothstep(0.8, 0.3, fine.r)).mul(0.9);
     const surface = mix(mix(base, vec3(0.62, 0.64, 0.66), paint.mul(0.88)), base.mul(0.45), puddle);
     m.colorNode = surface.mul(roofed.mul(-0.62).add(1)).mul(contactShade);
+    // Cartoon: broad flat sheets of meltwater that throw the last glow back at you.
+    const sheet: N = smoothstep(0.10, 0.14, wetN.add(patch.sub(0.5).mul(0.25))).mul(cartoon).mul(roofed.oneMinus());
     m.roughnessNode = mix(float(0.86).sub(track.mul(0.12)), float(0.16), puddle);
     const far = smoothstep(4, 45, (positionWorld as N).sub(cameraPosition).length());
     const grain: N = (texture(tex.normal, vec2(d, s).mul(0.5)) as N).xy.mul(2).sub(1), t = vec2(grain.x.negate(), grain.y.negate()).mul(0.45).add(dent.mul(0.8)).mul(float(1).sub(far)).mul(float(1).sub(puddle));
@@ -90,9 +93,10 @@ export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuer
     const eye = normalize((positionWorld as N).sub(cameraPosition)), r = reflect(eye, normalWorld);
     const fres = float(1).sub(max((normalWorld as N).dot(eye.negate()), 0)).pow(5);
     // Sky sheen: strong in puddles, faint at grazing angles everywhere.
-    m.emissiveNode = skyBase(vec3(r.x, r.y.abs(), r.z)).mul(fres.mul(mix(float(0.14), float(0.8), puddle)).add(puddle.mul(0.02))).mul(roofed.mul(-0.8).add(1)).add(surface.mul(vec3(1.0, 0.58, 0.25)).mul(
+    const toGlow: N = r.dot((atmo.glowDir as N)).max(0), shine: N = mix(atmo.zenith, (atmo.glow as N).mul(0.55), toGlow.pow(5)).mul(sheet).mul(0.55);
+    m.emissiveNode = shine.add(skyBase(vec3(r.x, r.y.abs(), r.z)).mul(fres.mul(mix(float(0.14), float(0.8), puddle)).add(puddle.mul(0.02))).mul(roofed.mul(-0.8).add(1)).add(surface.mul(vec3(1.0, 0.58, 0.25)).mul(
       // Lamplight: a gentle ripple in the galleries (hard pools would flash about three times a second), pools under the street lamps.
-      roofed.mul(pool(LAMP_EVERY, 5).mul(0.35).add(0.65)).mul(3.0).add(street.mul(pool(STREET_EVERY, 4.6)).mul(smoothstep(6.5, 0, d.add(2).abs())).mul(3.4))));
+      roofed.mul(pool(LAMP_EVERY, 5).mul(0.35).add(0.65)).mul(3.0).add(street.mul(pool(STREET_EVERY, 4.6)).mul(smoothstep(6.5, 0, d.add(2).abs())).mul(3.4)))));
     return m;
   }
 

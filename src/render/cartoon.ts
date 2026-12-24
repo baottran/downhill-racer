@@ -1,0 +1,85 @@
+// The cartoon look: ink outlines, two flat tones on the rider, painted-over scenery, sunbeams and comic speed lines.
+// The rider and road read `cartoon`; everything else happens to the finished picture in pipeline.ts, and only when it is on.
+import * as THREE from 'three/webgpu';
+import { attribute, atan, float, luminance, mix, normalView, positionView, smoothstep, sRGBTransferOETF, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+
+type N = any;
+/** 0 realistic, 1 cartoon. */
+export const cartoon = uniform(0);
+/** Undoes the exposure for the rider, whose colours are picked by eye and should stay the same all the way down. */
+export const level = uniform(1);
+/** Where the last light sits on screen (0-1, y down), and how much of it can be seen. */
+export const sunAt = uniform(new THREE.Vector3(0.5, 0.3, 0));
+const INK = vec3(0.012, 0.010, 0.030), BRIGHT = 1.45;
+
+/** Flat comic colours, one per part, in place of the realistic paint. Linear. */
+export function flatPaint(part: string, c: number[]): number[] {
+  const light = Math.max(c[0], c[1], c[2]);
+  if (part === 'jacket' || part === 'torso' || part === 'sleeve') return light < 0.3 ? [0.50, 0.17, 0.012] : [0.86, 0.34, 0.022];
+  if (part === 'trousers') return [0.040, 0.038, 0.075];
+  if (part === 'shell') return light > 0.3 ? [0.93, 0.55, 0.035] : [0.02, 0.018, 0.03];
+  if (part.startsWith('sole')) return light > 0.4 ? [0.90, 0.88, 0.84] : [0.25, 0.14, 0.06];
+  if (part.startsWith('upper')) return c[0] > 0.45 ? [0.88, 0.86, 0.82] : [0.030, 0.028, 0.045];
+  if (part === 'grip') return [0.78, 0.47, 0.19];
+  if (part === 'wheel') return [0.012, 0.50, 0.42];
+  return c;
+}
+
+/** Two tones with a hard edge, a few drawn folds, and a rim where the last light catches the outline. `fold` is 0-1, highest along a crease. */
+export function celShade(fold: N, cloth: N): N {
+  const paint: N = attribute('toon', 'vec3'), n: N = normalView, light = n.dot(vec3(0.46, 0.80, 0.38).normalize()).sub(fold.mul(cloth).mul(0.34));
+  const lit = smoothstep(0.10, 0.14, light), top = smoothstep(0.80, 0.84, light), shaded = paint.mul(vec3(0.42, 0.34, 0.56)).add(vec3(0.004, 0.005, 0.016));
+  const rim: N = float(1).sub(n.dot((positionView as N).negate().normalize()).max(0)), edge = smoothstep(0.66, 0.70, rim).mul(smoothstep(0.1, 0.4, n.x.add(n.y)));
+  const flat: N = mix(mix(shaded, paint, lit), paint.mul(1.12).add(0.02), top.mul(0.7)), c: N = mix(flat, vec3(1.0, 0.80, 0.52), edge.mul(0.55)).clamp(0, 0.97);
+  // Through the tone curve backwards, so these come out as picked.
+  return c.oneMinus().log().negate().div(BRIGHT).mul(level);
+}
+
+/** Ink where the shape changes. Sampled from the scene before frames are blended, which keeps the lines steady. */
+export function inked(color: N, depth: N, vel: N, normal: (u: N) => N, size: N): N {
+  const u: N = uv(), px: N = vec2(1).div(size), thick: N = size.y.div(1000);
+  const far = (at: N): N => float(0.1).div((depth.sample(at).r as N).max(5e-6)), z0: N = far(u).toVar(), solid = (at: N): N => { const v: N = vel.sample(at); return v.z.mul(v.w).clamp(); }, body: N = solid(u).toVar(), n0: N = normal(u);
+  const ring = (w: number): { bend: N; body: N; turn: N } => {
+    const d: N = px.mul(thick.mul(w)), at = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, y]) => u.add(d.mul(vec2(x, y)))), z = at.map(far);
+    return {
+      bend: z[0].add(z[1]).sub(z0.mul(2)).max(z[2].add(z[3]).sub(z0.mul(2))).div(z0), // only the nearer side of an edge is drawn
+      body: at.reduce((m: N, a) => m.max(solid(a).sub(body).abs()), float(0)),
+      turn: at.reduce((m: N, a) => m.max(normal(a).dot(n0).oneMinus()), float(0)),
+    };
+  };
+  const near = ring(2.6), world = ring(1.4);
+  const rider: N = near.body.max(body.mul(smoothstep(0.012, 0.030, near.bend).max(smoothstep(0.42, 0.62, near.turn))));
+  const scenery: N = smoothstep(0.05, 0.16, world.bend).mul(body.oneMinus()).mul(smoothstep(2500, 60, z0).mul(0.75).add(0.15)).mul(smoothstep(12000, 6000, z0)).mul(vel.sample(u).z.clamp().oneMinus());
+  return vec4(mix(color.rgb, INK, rider.max(scenery).clamp()), 1);
+}
+
+/** Flattens texture into brush-sized patches and keeps edges: each point takes the calmest of the four corners round it. */
+export function painted(tex: N, vel: N, size: N): N {
+  const u: N = uv(), px: N = vec2(1).div(size).mul(size.y.div(900)), own: N = tex.sample(u).rgb;
+  let best: N = own, least: N = float(1e9);
+  for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    let sum: N = vec3(0), sq: N = float(0);
+    for (const [x, y] of [[0.4, 0.4], [2.6, 0.6], [0.6, 2.6], [2.8, 2.8]]) { const c: N = tex.sample(u.add(px.mul(vec2(x * sx, y * sy)))).rgb.min(8).toVar(), l = luminance(c); sum = sum.add(c); sq = sq.add(l.mul(l)); }
+    const mean: N = sum.div(4).toVar(), l = luminance(mean), spread: N = sq.div(4).sub(l.mul(l)).div(l.mul(l).add(1e-4)).toVar(), take = spread.lessThan(least).toVar();
+    best = take.select(mean, best).toVar(); least = take.select(spread, least).toVar();
+  }
+  return mix(best, own, vel.sample(u).z.clamp()) as N;
+}
+
+/** Shafts of light from the last glow: uneven, soft-edged, drifting slowly. Only as strong as the open sky around their source. */
+export function sunbeams(aspect: N, tint: N, depth: N): N {
+  const at: N = (sunAt as N).xy, p: N = (uv() as N).sub(at).mul(vec2(aspect, 1)), r = p.length(), a: N = atan(p.y, p.x), t: N = (time as N).mul(0.04);
+  const wave = (k: number, o: number, drift: number): N => a.mul(k).add(o).add(t.mul(drift)).sin();
+  const shaft = smoothstep(0.0, 1.2, wave(3, 0.6, 1).mul(0.8).add(wave(8, 2.1, -1.6).mul(0.55)).add(wave(17, 4.4, 2.3).mul(0.3)));
+  let open: N = float(0); for (const [x, y] of [[0, 0], [-0.05, 0.02], [0.05, 0.02], [-0.025, -0.05], [0.025, -0.05], [0, 0.06]]) open = open.add(smoothstep(1e-5, 0, depth.sample(at.add(vec2(x, y)).clamp(0.002, 0.998)).r).div(6));
+  return tint.mul(shaft.mul(smoothstep(0.02, 0.45, r)).mul(r.mul(-1.25).exp()).mul(0.42).add(r.mul(r).mul(-7).exp().mul(0.30))).mul((sunAt as N).z).mul((open as N).mul(0.9).add(0.1));
+}
+
+/** Richer than the realistic tone curve, then gathered into a few steps of brightness. The sky keeps its smooth fade. */
+export function comicTone(hdr: N, depth: N, vel: N): N {
+  const c: N = sRGBTransferOETF(hdr.mul(-BRIGHT).exp().oneMinus().clamp() as N), l: N = luminance(c).max(0.004), k = l.mul(7), f = k.fract();
+  const step: N = k.floor().add(smoothstep(0.38, 0.62, f)).add(0.15).div(7), solid: N = smoothstep(0, 1e-5, depth.sample(uv()).r).mul(vel.sample(uv()).z.clamp().oneMinus());
+  const flat: N = c.mul(mix(float(1), step.div(l), solid.mul(0.6))), grey: N = luminance(flat);
+  // Violet shade, warm light, strong colour.
+  return mix(vec3(grey), flat, 1.32).mul(mix(vec3(0.96, 0.92, 1.12), vec3(1.04, 1.01, 0.95), smoothstep(0.15, 0.7, grey))).clamp(0, 1);
+}

@@ -6,6 +6,8 @@ import { taau } from 'three/addons/tsl/display/TAAUNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { atmo, hazeAmount, hazeColor, setAtmosphere, skyFull } from './sky.ts';
+import { cartoon, comicTone, inked, level, painted, sunAt, sunbeams } from './cartoon.ts';
+import { cover } from '../core/galleries.ts';
 import { atmosphere } from '../core/atmosphere.ts';
 import { quality, type Settings } from '../core/settings.ts';
 import type { RideState } from '../core/types.ts';
@@ -13,7 +15,7 @@ import type { RideState } from '../core/types.ts';
 type N = any;
 /** Give rider, board and glove materials `material.mrtNode = keepSharp`, and motion blur leaves them alone. */
 export const keepSharp: N = mrt({ velocity: vec4(velocity as N, 1, 1) });
-const ORIGIN_STEP = 512;
+const ORIGIN_STEP = 512, AIM = new THREE.Vector3();
 
 export interface View {
   renderer: THREE.WebGPURenderer;
@@ -61,6 +63,9 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
   const rush = uniform(0), flare = uniform(0), surge = uniform(0), travel = uniform(0), aspect = uniform(16 / 9);
   const fromEye: N = (uv() as N).sub(vec2(0.5, 0.47));
   const rim: N = smoothstep(0.24, 0.62, fromEye.mul(vec2(1, 0.8)).length());
+  /** The effects, in order, ending in the finished picture. */
+  const exposure = uniform(1), edge = uniform(0);
+  const look = (toon: boolean): N => {
   let node: N = color;
   if (fx.has('ao')) {
     const normals = sample((u: N) => unpackRGBToNormal(scenePass.getTextureNode('normal').sample(u)));
@@ -81,6 +86,8 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
     // Less on the rider, who is always in the middle of the picture and never holds still.
     node = vec4(color.rgb.mul(mix(shade.pow(1.5), float(1), (vel.sample(uv()).z as N).clamp().mul(0.5))), 1);
   }
+  // Painted first, then inked, so the brush never wipes out the lines; both before frames are blended, which steadies them.
+  if (toon) { const t: N = convertToTexture(node); if (t.isRTTNode) settings.watch((v) => t.setResolutionScale(fx.has('taau') ? v.resolution : 1)); node = inked(painted(t, vel, vec2(t.size())), depth, vel, (u) => unpackRGBToNormal(scenePass.getTextureNode('normal').sample(u)), vec2(textureSize(depth, int(0)) as N)); }
   if (fx.has('taau')) {
     // Must be the same size as the depth it is matched with. Left alone it is full size, which doubles pixels: a soft picture with dots along edges.
     const small: N = convertToTexture(node); if (small.isRTTNode) settings.watch((v) => small.setResolutionScale(v.resolution));
@@ -115,30 +122,43 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
     })();
   }
   if (fx.has('bloom')) { const t: N = convertToTexture(node); node = t.add(bloom(t, 0.3, 0.55, 1.0)); }
+  if (toon) node = node.rgb.add(sunbeams(aspect, atmo.glow, depth).mul(vel.sample(uv()).z.clamp().mul(-0.8).add(1)));
   // Thin streaks of air and ice crystals rushing past, only around the rim.
-  const streaks: N = Fn(() => {
-    const p = fromEye.mul(vec2(aspect, 1)), r = p.length(), turn = atan(p.y, p.x).div(Math.PI * 2).add(0.5);
-    const layer = (lanes: number, speed: number, seed: number, width: number): N => {
+  const p0: N = fromEye.mul(vec2(aspect, 1)), radius: N = p0.length();
+  const streak = (lanes: number, speed: number, seed: number, width: number): N => {
+      const r = radius, turn = atan(p0.y, p0.x).div(Math.PI * 2).add(0.5);
       const a = turn.mul(lanes), id = floor(a).add(seed), h = fract(sin(id.mul(127.1)).mul(43758.5453)), h2 = fract(h.mul(91.7).add(0.37));
       const run = fract(float(1).div(r.add(0.25)).mul(0.55).add(travel.mul(speed).mul(h2.mul(0.5).add(0.75))).add(h)); // perspective: they speed up as they near you
       const dash = smoothstep(0.0, 0.05, run).mul(smoothstep(h2.mul(0.16).add(0.10), 0.05, run));
       const thin = smoothstep(width, 0, fract(a).sub(0.5).abs().mul(r)); // same thickness at any distance from the centre
       return dash.mul(thin).mul(step(0.45, h));
     };
-    return layer(110, 0.034, 3, 0.16).add(layer(190, 0.047, 71, 0.13).mul(0.6)).mul(smoothstep(0.42, 0.95, r)).mul(rush);
+  const streaks: N = Fn(() => {
+    return streak(110, 0.034, 3, 0.16).add(streak(190, 0.047, 71, 0.13).mul(0.6)).mul(smoothstep(0.42, 0.95, radius)).mul(rush);
   })();
-  const exposure = uniform(1), edge = uniform(0);
   const fromCentre = (uv() as N).sub(0.5).length();
   const shade = float(1).sub(smoothstep(0.35, 0.85, fromCentre).mul(edge));
   const grain = fract(sin(dot(screenCoordinate.xy, vec2(39.3468, 11.135))).mul(24634.6345)).sub(0.5).div(255);
-  const pipeline = new THREE.RenderPipeline(renderer);
-  pipeline.outputColorTransform = false;
+  if (toon) {
+    // Speed lines in white and in ink, like a comic panel.
+    const c = comicTone(node.rgb.mul(exposure), depth, vel), dark = streak(150, 0.041, 23, 0.15).mul(smoothstep(0.50, 1.0, radius)).mul(rush).mul(vel.sample(uv()).z.clamp().oneMinus());
+    return vec4(mix(mix(c, vec3(0.05, 0.04, 0.12), dark.mul(0.75).clamp()), vec3(1, 0.99, 0.95), streaks.mul((flare as N).mul(0.4).add(1.0)).clamp()).mul(shade.mul(0.5).add(0.5)).add(grain), 1);
+  }
   const toned: N = (renderOutput(vec4(node.rgb.mul(exposure).mul(shade).add(vec3(0.62, 0.78, 1.0).mul(streaks).mul((flare as N).mul(0.34).add(0.16))), 1)) as N).rgb;
   // Grade: firmer contrast and richer colour than the neutral tone curve, with cool shadows.
   const curve = mix(toned, toned.mul(toned).mul(vec3(3).sub(toned.mul(2))), 0.5);
   const grey = (curve as N).dot(vec3(0.2126, 0.7152, 0.0722));
   const graded = mix(vec3(grey), curve, (surge as N).mul(0.13).add(1.22)).add(vec3(-0.006, 0.0, 0.012).mul(float(1).sub(grey)));
-  pipeline.outputNode = vec4(graded.clamp(0, 1).add(grain), 1); // dither last
+  return vec4(graded.clamp(0, 1).add(grain), 1); // dither last
+  };
+  const pipeline = new THREE.RenderPipeline(renderer);
+  pipeline.outputColorTransform = false;
+  // Each look is its own chain, so the one that is off costs nothing.
+  const looks: { [k: string]: N } = {};
+  settings.watch((v) => {
+    const k = v.cartoon > 0 ? 'cartoon' : 'real'; cartoon.value = +(k === 'cartoon');
+    const next = (looks[k] ??= look(k === 'cartoon')); if (pipeline.outputNode !== next) { pipeline.outputNode = next; pipeline.needsUpdate = true; }
+  });
 
   let size: [number, number] | null = null, widest = 0;
   const origin = atmo.origin.value;
@@ -158,7 +178,11 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
       view.toScene(ride.position, sun.target.position);
       // A little higher than the glow, so shadows stay short enough for one small map.
       sun.position.copy(sun.target.position).add(new THREE.Vector3(0.62, 0.42, -0.78).multiplyScalar(38));
-      exposure.value = a.exposure;
+      exposure.value = a.exposure; level.value = 1 / a.exposure;
+      // A little above the real glow, so the beams fall across the road. Gone when it is behind, off to the side, or under a roof.
+      const at = AIM.set(0.62, 0.30, -0.78).normalize().multiplyScalar(1000).add(camera.position).applyMatrix4(camera.matrixWorldInverse), ahead = at.z < -1;
+      at.applyMatrix4(camera.projectionMatrix); const off = Math.max(Math.abs(at.x), Math.abs(at.y));
+      sunAt.value.set(at.x * 0.5 + 0.5, 0.5 - at.y * 0.5, ahead ? Math.max(0, 1 - Math.max(0, off - 0.8) / 0.9) * (1 - cover(ride.s)) : 0);
       const pace = Math.min(1, Math.max(0, (ride.speed - 12) / 25));
       rush.value = pace * pace * (3 - 2 * pace) * Math.min(1.3, settings.values.blur) * (ride.mode === 'riding' ? 1 : 0.3) * (1 + 0.45 * ride.rush);
       surge.value = ride.rush * Math.min(1, settings.values.blur);
@@ -173,7 +197,7 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
     },
     render(dt) {
       // Same streak length at any frame rate: about half a 60 fps frame of travel, doubled for drama.
-      shutter.value = settings.values.blur * 0.62 * (1 / 60) / Math.max(dt, 1 / 240);
+      shutter.value = settings.values.blur * (cartoon.value ? 0.3 : 0.62) * (1 / 60) / Math.max(dt, 1 / 240);
       pipeline.render();
     },
   };

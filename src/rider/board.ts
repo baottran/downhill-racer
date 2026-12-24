@@ -1,6 +1,7 @@
 // The longboard: deck, trucks and wheels in one skinned mesh, so it is a single draw.
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { flatPaint } from '../render/cartoon.ts';
 import type { Vec3 } from '../core/types.ts';
 
 /** Metres. Nose is towards -z. `top` is where the shoes stand. */
@@ -28,13 +29,14 @@ function deck(): THREE.BufferGeometry {
     for (let i = 0; i < nz; i++) { const a = base + i * 2; if (s > 0) index.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); else index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(index); g.computeVertexNormals();
+  g.setAttribute('toon', new THREE.Float32BufferAttribute(col.flatMap((_, i) => (i % 3 ? [] : col[i] === GRIP[0] ? flatPaint('grip', GRIP) : col.slice(i, i + 3))), 3));
   g.setAttribute('paint', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('rough', new THREE.Float32BufferAttribute(rough, 1));
   return g;
 }
 /** Give a plain shape a colour, a roughness and a bone. */
 function dress(g: THREE.BufferGeometry, c: number[], r: number, bone: number): THREE.BufferGeometry {
   const n = g.attributes.position.count; g.deleteAttribute('uv');
-  if (!g.attributes.paint) { g.setAttribute('paint', new THREE.Float32BufferAttribute(Array.from({ length: n * 3 }, (_, i) => c[i % 3]), 3)); g.setAttribute('rough', new THREE.Float32BufferAttribute(new Array(n).fill(r), 1)); }
+  if (!g.attributes.paint) { g.setAttribute('paint', new THREE.Float32BufferAttribute(Array.from({ length: n * 3 }, (_, i) => c[i % 3]), 3)); const f = c === URETHANE ? flatPaint('wheel', c) : c; g.setAttribute('toon', new THREE.Float32BufferAttribute(Array.from({ length: n * 3 }, (_, i) => f[i % 3]), 3)); g.setAttribute('rough', new THREE.Float32BufferAttribute(new Array(n).fill(r), 1)); }
   g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(Array.from({ length: n * 4 }, (_, i) => (i % 4 ? 0 : bone)), 4));
   g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(Array.from({ length: n * 4 }, (_, i) => (i % 4 ? 0 : 1)), 4));
   if (!g.index) g.setIndex(Array.from({ length: n }, (_, i) => i)); return g;

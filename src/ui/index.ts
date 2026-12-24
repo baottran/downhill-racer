@@ -63,10 +63,12 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
     input.addEventListener('input', () => { const n = Number(input.value); settings.set(key === 'quality' ? { quality: n, resolution: QUALITY[n].resolution } : { [key]: n }); });
     row.append(name, input, out); $('.sliders').appendChild(row); sliders.set(key, input);
   }
+  const drawn = document.createElement('label'), drawnBox = document.createElement('input'); drawn.className = 'tick'; drawnBox.type = 'checkbox'; drawn.append('Cartoon look', drawnBox); $('.sliders').append(drawn);
+  drawnBox.addEventListener('change', () => settings.set({ cartoon: +drawnBox.checked }));
   const race = document.createElement('label'), tick = document.createElement('input'); race.className = 'tick'; tick.type = 'checkbox'; race.append('Race the ghost of your best run', tick);
   { const h = document.createElement('h3'); h.textContent = 'Racing'; $('.sliders').append(h, race); }
   tick.addEventListener('change', () => settings.set({ ghost: +tick.checked }));
-  const unwatch = settings.watch((v) => { tick.checked = v.ghost > 0; for (const [k, i] of sliders) { i.value = String(v[k]); (i.nextElementSibling as HTMLOutputElement).value = k === 'quality' ? quality(v).name : `${Math.round(v[k] * 100)}%`; } });
+  const unwatch = settings.watch((v) => { tick.checked = v.ghost > 0; drawnBox.checked = v.cartoon > 0; for (const [k, i] of sliders) { i.value = String(v[k]); (i.nextElementSibling as HTMLOutputElement).value = k === 'quality' ? quality(v).name : `${Math.round(v[k] * 100)}%`; } });
   const MOTION = ['blur', 'shake', 'roll', 'fov'] as const, motion = (v: Partial<SettingsValues>) => settings.set(Object.fromEntries(MOTION.map((k) => [k, v[k] ?? DEFAULTS[k]])));
 
   // ---- Menus ----

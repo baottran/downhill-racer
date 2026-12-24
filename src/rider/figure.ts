@@ -1,6 +1,7 @@
 // The suited figure: jacket, trousers, helmet, gloves and shoes, generated in the rest pose and skinned to the rig.
 import * as THREE from 'three/webgpu';
-import { attribute, float, mix, mx_noise_float, normalGeometry, normalViewGeometry as normalView, positionGeometry, positionView, smoothstep as ramp, vec3 } from 'three/tsl';
+import { attribute, float, mix, mx_noise_float, normalGeometry, normalViewGeometry as normalView, positionGeometry, positionView, smoothstep as ramp, vec3, output, vec4 } from 'three/tsl';
+import { cartoon, celShade, flatPaint } from '../render/cartoon.ts';
 import { scanAll } from '../render/surfaces.ts';
 import { clamp, noise3, smoothstep } from '../core/noise.ts';
 import { keepSharp } from '../render/pipeline.ts';
@@ -232,13 +233,13 @@ function parts(j: Joints): Part[] {
 export const PUCK_ALONG = 0.047, PUCK_FACE = 0.037;
 
 export function buildFigure(j: Joints = defaultJoints()): THREE.BufferGeometry {
-  const pos: number[] = [], nor: number[] = [], col: number[] = [], rough: number[] = [], si: number[] = [], sw: number[] = [], index: number[] = [];
+  const pos: number[] = [], nor: number[] = [], col: number[] = [], toon: number[] = [], rough: number[] = [], si: number[] = [], sw: number[] = [], index: number[] = [];
   const id = Object.fromEntries(ALL.map((n, i) => [n, i])) as Record<BoneName, number>;
   for (const part of parts(j)) {
     const s = surface(part.sdf, part.box, part.h), base = pos.length / 3;
     for (let i = 0; i < s.position.length; i += 3) {
       const [x, y, z] = [s.position[i], s.position[i + 1], s.position[i + 2]], n = [s.normal[i], s.normal[i + 1], s.normal[i + 2]];
-      const c = part.paint(x, y, z, n); pos.push(x, y, z); nor.push(...n); col.push(c[0], c[1], c[2]); rough.push(c[3]);
+      const c = part.paint(x, y, z, n); pos.push(x, y, z); nor.push(...n); col.push(c[0], c[1], c[2]); toon.push(...flatPaint(part.name, c).slice(0, 3)); rough.push(c[3]);
       const sum = new Map<number, number>(); for (const [b, w] of part.skin(x, y, z)) if (w > 1e-3) sum.set(id[b], (sum.get(id[b]) ?? 0) + w);
       const top = [...sum].sort((a, b) => b[1] - a[1]).slice(0, 4), t = top.reduce((a, b) => a + b[1], 0);
       for (let k = 0; k < 4; k++) { si.push(top[k]?.[0] ?? 0); sw.push((top[k]?.[1] ?? 0) / t); }
@@ -248,6 +249,7 @@ export function buildFigure(j: Joints = defaultJoints()): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('paint', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('rough', new THREE.Float32BufferAttribute(rough, 1));
+  g.setAttribute('toon', new THREE.Float32BufferAttribute(toon, 3));
   g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
   g.setIndex(index); return g;
 }
@@ -270,5 +272,6 @@ export function paintedMaterial(): THREE.MeshStandardNodeMaterial {
   m.normalNode = raised(depth);
   const pit = fold.mul(0.16).add(0.87); // folds hold a little shadow
   m.colorNode = paint.mul((float(1) as N).add(wear.mul(0.09).mul(rough))).mul(mix(vec3(1), weave.tone.mul(0.7).add(0.3).mul(pit), cloth));
+  m.outputNode = mix(output as N, vec4(celShade(ramp(0.86, 0.97, fold), cloth), 1), cartoon) as N;
   m.roughnessNode = rough; m.mrtNode = keepSharp; return m;
 }
