@@ -7,6 +7,8 @@ export const COLUMN_EVERY = 5, LAMP_EVERY = 12.5;
 /** Street lamps along the last stretch. */
 export const STREET = track.street;
 export const STREET_EVERY = 25;
+/** What lights the road here: 1 street lamps, -1 lanterns on both sides, 0 neither. */
+export const roadLight = (s: number): number => (s > STREET[0] - 12 && s < STREET[1] + 12 ? 1 : (track.lanterns ?? []).some(([a, b]) => s > a - 12 && s < b + 12) ? -1 : 0);
 
 /** How roofed-over the road is here, 0-1. */
 export function cover(s: number): number {

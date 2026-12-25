@@ -9,11 +9,11 @@ import { Bars, lightOnly, noInk, scatter, type N } from './kit.ts';
 
 const DOWNTOWN = { x: -1980, z: -5480, r: 620 };
 
-/** Walls with windows. `size` metres per window, `lit` share glowing at dusk. */
-function walls(size: number, lit: number, tint: N): THREE.Material {
+/** Walls with windows. `size` metres per window, `lit` share glowing at dusk. `near`: how far off single windows still show. */
+export function walls(size: number, lit: number, tint: N, near = 1): THREE.Material {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.75 }), p: N = worldPos, n: N = normalWorldGeometry, side = float(1).sub(smoothstep(0.4, 0.6, n.y.abs()));
   const u = vec2(p.x.mul(n.z.abs()).add(p.z.mul(n.x.abs())), p.y).div(size), cell = u.floor(), h = fract(cell.dot(vec2(12.9898, 78.233)).add(float(instanceIndex as N).mul(0.37)).sin().mul(43758.5453));
-  const q = u.fract().sub(0.5).abs(), pane = step(q.x, 0.33).mul(step(q.y, 0.30)).mul(side), away = (positionWorld as N).sub(cameraPosition).length(), clear = smoothstep(size * 900, size * 330, away); // far off, windows melt into an even glow
+  const q = u.fract().sub(0.5).abs(), pane = step(q.x, 0.33).mul(step(q.y, 0.30)).mul(side), away = (positionWorld as N).sub(cameraPosition).length(), clear = smoothstep(size * 900 * near, size * 330 * near, away); // far off, windows melt into an even glow
   m.colorNode = tint.mul(mix(float(1), float(0.55), pane.mul(clear)));
   const on = step(float(1).sub((atmo.lamps as N).mul(lit)), h), glow = mix((atmo.lamps as N).mul(lit * 0.22), pane.mul(on), clear);
   // Glass throws the sunset back from the west faces.

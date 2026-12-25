@@ -1,5 +1,5 @@
 // Bakes the land around the road: node tools/bake-terrain.ts   (about 15 seconds; run again whenever the road changes)
-//   TRACK=bay node tools/bake-terrain.ts bakes the Golden Gate track instead: shape-bay.ts places the land, the rest is shared.
+//   TRACK=bay (or pass) node tools/bake-terrain.ts bakes another track: shape-bay.ts and shape-pass.ts place the land, the rest is shared.
 //   PREVIEW=out.ppm also writes a shaded map of the whole area.
 //
 // 1. Compose: ridge lines and glacial valleys placed by hand for the views from the road.
@@ -11,10 +11,11 @@ import { clamp, fbm, lerp, noise3, rng, smoothstep as ss } from '../src/core/noi
 import { track } from '../src/core/track.ts';
 import { grove } from '../src/core/grove.ts';
 import { shapeBay } from './shape-bay.ts';
+import { shapePass } from './shape-pass.ts';
 import { DOMAIN, H_BASE, H_STEP, TERRAIN_MAGIC } from '../src/landscape/terrain.ts';
 
 const t0 = performance.now(), say = (m: string) => console.log(`${((performance.now() - t0) / 1000).toFixed(1).padStart(5)} s  ${m}`);
-const road = createRoad(), bay = track.id === 'bay' ? shapeBay(road) : null;
+const road = createRoad(), made = track.id === 'bay' ? shapeBay(road) : track.id === 'pass' ? shapePass(road) : null;
 
 interface Grid { x: number; z: number; cell: number; nx: number; nz: number; h: Float32Array }
 const grid = (x: number, z: number, cell: number, w: number, d: number): Grid => ({ x, z, cell, nx: w / cell + 1, nz: d / cell + 1, h: new Float32Array((w / cell + 1) * (d / cell + 1)) });
@@ -88,7 +89,7 @@ const DELTAS = [[1640, -4950, 330, 1, 0], [1540, -3050, 220, 1, 0], [2380, -7150
 const tmp = [0, 0, 0];
 const smax = (a: number, b: number, k: number) => { const d = Math.max(k - Math.abs(a - b), 0) / k; return Math.max(a, b) + d * d * k * 0.25; };
 function compose(x0: number, z0: number): number {
-  if (bay) return bay.compose(x0, z0);
+  if (made) return made.compose(x0, z0);
   const wx = fbm(x0 / 1100, 1.5, z0 / 1100, 4) * 330 + fbm(x0 / 260, 7.5, z0 / 260, 3) * 70, wz = fbm(x0 / 1100, 21.5, z0 / 1100, 4) * 330 + fbm(x0 / 260, 33.5, z0 / 260, 3) * 70;
   // Near the road the plan is kept exact, further out it wanders.
   const zi = clamp((100 - z0) / Z_STEP, 0, roadX.length - 1.001), zf = zi | 0;
@@ -115,7 +116,7 @@ function compose(x0: number, z0: number): number {
 
 /** River deltas on the shore: the only flat ground, so that is where people live. */
 function deltas(g: Grid, lock: Lock) {
-  if (bay) return;
+  if (made) return;
   const end = road.sample(road.length);
   each(g, (x, z, k) => {
     // A low green headland past the finish, so the road does not run into the sea.
@@ -139,7 +140,7 @@ function dryPits(g: Grid) {
 }
 /** Nothing between the road and the fjord may rise into the view: the ground stays under a line falling away from the road. */
 function openView(g: Grid, lock: Lock) {
-  if (bay) { each(g, (x, z, k) => { if (lock.fixed[k]) return; const top = bay.ceiling(x, z); if (g.h[k] > top - 20) g.h[k] = -smax(-g.h[k], -top, 20); }); return; }
+  if (made) { each(g, (x, z, k) => { if (lock.fixed[k]) return; const top = made.ceiling(x, z); if (g.h[k] > top - 20) g.h[k] = -smax(-g.h[k], -top, 20); }); return; }
   each(g, (x, z, k) => {
     if (lock.fixed[k] || z > 90 || z < -4830) return;
     const zi = clamp((100 - z) / Z_STEP, 0, roadX.length - 1.001), zf = zi | 0, e = x - lerp(roadX[zf], roadX[zf + 1], zi - zf);
@@ -175,7 +176,7 @@ function outside(x: number, z: number): number {
   const l = locate(x, z); if (Math.abs(l.over) > 112) return Infinity;
   return Math.abs(l.d) - road.extent(l.s, l.d < 0 ? -1 : 1);
 }
-const hair = road.sections.find((q) => q.id === (bay ? 'switchbacks' : 'hairpins'))!, TAIL = bay ? 90 : 260; // the hairpin section runs on straight for its last TAIL metres
+const hair = road.sections.find((q) => q.id === 'switchbacks' || q.id === 'hairpins' || q.id === 'stack')!, TAIL = made ? 90 : 260; // the hairpin section runs on straight for its last TAIL metres
 function lockTo(g: Grid): Lock {
   const fixed = new Uint8Array(g.h.length), height = new Float32Array(g.h.length), margin = g.cell * 0.8;
   each(g, (x, z, k) => {
@@ -235,7 +236,7 @@ function shoulders(g: Grid, lock: Lock) {
 function calmHairpins(g: Grid, lock: Lock) {
   const legs = Array.from({ length: Math.ceil((hair.end - hair.start) / 6) }, (_, i) => road.sample(hair.start + i * 6));
   each(g, (x, z, k) => {
-    if (lock.fixed[k] || (!bay && (z > -3180 || z < -3600)) || !nearMask(x, z)) return;
+    if (lock.fixed[k] || (!made && (z > -3180 || z < -3600)) || !nearMask(x, z)) return;
     const l = locate(x, z); if (Math.abs(l.d) > 60 || l.s < hair.start + 60 || l.s > hair.end - TAIL + 30) return;
     let w = 0, y = 0; for (const p of legs) { const q = 1 / (1 + ((p.x - x) ** 2 + (p.z - z) ** 2) ** 1.5); w += q; y += q * p.y; }
     const top = y / w + 7 + Math.max(0, Math.abs(l.d) - 32) * 1.5; if (g.h[k] > top - 5) g.h[k] = Math.min(g.h[k], -smax(-g.h[k], -top, 10));
@@ -267,7 +268,7 @@ function drain(g: Grid) {
 }
 /** River cutting (stream power law, solved implicitly) and landslides on ground steeper than its rock can hold. */
 function rivers(g: Grid, fixed: Uint8Array, rounds: number, strength: number, steepest: Float32Array) {
-  if (bay) { rounds = Math.ceil(rounds * 0.4); strength *= 0.6; }
+  if (made) { rounds = Math.ceil(rounds * 0.4); strength *= 0.6; }
   const { h, nx } = g;
   for (let r = 0; r < rounds; r++) {
     const { order, to, full, area } = drain(g);
@@ -338,7 +339,7 @@ function hardness(g: Grid, lo: number, hi: number): Float32Array {
 const away = (x: number, z: number, reach: number) => ss(0, reach, outside(x, z));
 /** Broken rock: sharp-crested noise, strongest on steep ground, squashed where it is flat. */
 function roughen(g: Grid, fixed: Uint8Array, size: number, amount: number, seed: number) {
-  if (bay) amount *= 0.3; // old, rounded hills
+  if (made) amount *= 0.3; // old, rounded hills
   const src = g.h.slice(), { nx, cell } = g;
   each(g, (x, z, k, i, j) => {
     if (fixed[k] || !i || !j || i === nx - 1 || j === g.nz - 1) return;
@@ -350,7 +351,7 @@ function roughen(g: Grid, fixed: Uint8Array, size: number, amount: number, seed:
 }
 /** Rock beds: turns even slopes into ledges and short cliffs, where snow catches. Strength comes and goes across the face. */
 function ledges(g: Grid, fixed: Uint8Array, spacing: number, strength: number, seed: number) {
-  if (bay) return;
+  if (made) return;
   const src = g.h.slice(), { nx, cell } = g;
   each(g, (x, z, k, i, j) => {
     if (fixed[k] || !i || !j || i === nx - 1 || j === g.nz - 1 || src[k] < 5) return;
@@ -369,6 +370,7 @@ function copyDown(fine: Grid, coarse: Grid) {
   each(coarse, (x, z, k) => { const i = (x - fine.x) / fine.cell, j = (z - fine.z) / fine.cell; if (i >= 0 && j >= 0 && i < fine.nx && j < fine.nz) coarse.h[k] = fine.h[j * fine.nx + i]; });
 }
 
+type Box = [number, number, number, number, number];
 const wide = grid(DOMAIN.x, DOMAIN.z, 16, DOMAIN.size, DOMAIN.size), far = grid(DOMAIN.x, DOMAIN.z, 32, DOMAIN.size, DOMAIN.size);
 each(wide, (x, z, k) => { wide.h[k] = compose(x, z); });
 let lock = lockTo(wide); openView(wide, lock); meet(wide, lock, 100, 500); calmHairpins(wide, lock);
@@ -384,7 +386,7 @@ restore(wide, before, lock, 160); openView(wide, lock); shoulders(wide, lock); d
 { const soft = blur(wide, 1); each(far, (_x, _z, k, i, j) => { const m = j * 2 * wide.nx + i * 2; far.h[k] = lerp(wide.h[m], soft[m], 0.5); }); }
 say('small ravines');
 
-const mid = bay ? grid(0, -5120, 8, 4096, 6144) : grid(-1536, -6656, 8, 4096, 7680);
+const mid = made ? grid(...made.mid as Box) : grid(-1536, -6656, 8, 4096, 7680);
 refine(wide, mid); lock = lockTo(mid); openView(mid, lock); meet(mid, lock, 100, 160); calmHairpins(mid, lock);
 shoulders(mid, lock); roughen(mid, lock.fixed, 100, 20, 7); ledges(mid, lock.fixed, 46, 0.85, 3); before = mid.h.slice() as Float32Array;
 rivers(mid, lock.fixed, 6, 0.02, hardness(mid, 0.8, 2.8));
@@ -394,7 +396,7 @@ scree(mid, lock.fixed, 14, hardness(mid, 0.8, 3));
 restore(mid, before, lock, 70); openView(mid, lock); calmHairpins(mid, lock); deltas(mid, lock); rim(mid, far, 160);
 say('middle gullies');
 
-const near = bay ? grid(960, -2560, 4, 2496, 2944) : grid(-384, -5120, 4, 896, 5376);
+const near = made ? grid(...made.near as Box) : grid(-384, -5120, 4, 896, 5376);
 refine(mid, near); lock = lockTo(near); openView(near, lock); meet(near, lock, 160, 110); calmHairpins(near, lock);
 shoulders(near, lock); roughen(near, lock.fixed, 38, 7, 11); ledges(near, lock.fixed, 17, 0.8, 8); before = near.h.slice() as Float32Array;
 droplets(near, lock.fixed, 300000, 72, 0.9);
@@ -436,7 +438,7 @@ function measure(g: Grid) {
     for (let r = g.cell * 1.5; r < 7000 && open > 0; r *= 1.17) { const y = h0 + 1 + rise * r; if (y > 1700) break; open = Math.min(open, 0.5 + (y - height(x + sx * r, z + sz * r)) / (r * 0.05 + 2)); }
     sun[k] = 255 * clamp(open, 0, 1);
     // Under the redwoods: deep shade with pools of low sun.
-    if (bay) { const w = grove(x, z); if (w > 0) { ao[k] *= 1 - 0.42 * w; sun[k] *= lerp(1, 0.04 + 0.96 * ss(0.02, 0.22, noise3(x * 0.075, 2, z * 0.045) * 0.6 + noise3(x * 0.17, 5, z * 0.11) * 0.5), w); } }
+    if (made) { const w = grove(x, z); if (w > 0) { ao[k] *= 1 - 0.42 * w; sun[k] *= lerp(1, 0.04 + 0.96 * ss(0.02, 0.22, noise3(x * 0.075, 2, z * 0.045) * 0.6 + noise3(x * 0.17, 5, z * 0.11) * 0.5), w); } }
     const c = clamp((small[k] - h0) / 2.6, -1, 1) * 0.42 + clamp((large[k] - h0) / 17, -1, 1) * 0.45 + clamp((Math.log2(area[k]) - 11.5) / 7, 0, 0.5);
     hollow[k] = clamp(128 + 110 * c, 0, 255);
   });

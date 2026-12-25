@@ -6,7 +6,7 @@ import { track } from '../core/track.ts';
 import type { View } from '../render/pipeline.ts';
 import { cowMaker, person, shovel, snowman, type Outfit, type Person } from './models.ts';
 import { lifeMaterial } from './shape.ts';
-import { HERDS, PARTIES } from './places.ts';
+import { HERDS, PARTIES, WATCHERS } from './places.ts';
 
 /** Something at s metres down the road. Only drawn, and only moves, while the rider is near. */
 interface Being { s: number; root: THREE.Object3D; move?(t: number, near: number): void }
@@ -17,6 +17,11 @@ const SHIRTS: Outfit[] = [
   { top: [0.60, 0.42, 0.06], legs: [0.10, 0.11, 0.13], hat: [0.08, 0.12, 0.18], brim: true, pack: [0.40, 0.05, 0.05], poles: true, skin: [0.62, 0.36, 0.24] },
 ];
 const LOCAL: Outfit = { top: [0.055, 0.085, 0.20], band: [0.72, 0.68, 0.60], legs: [0.055, 0.05, 0.055], hat: [0.60, 0.04, 0.035], bobble: [0.74, 0.70, 0.62], beard: [0.62, 0.58, 0.54], skin: [0.62, 0.33, 0.23] };
+
+const NIGHT: Outfit[] = [
+  { top: [0.30, 0.035, 0.055], legs: [0.045, 0.05, 0.08], hat: [0.020, 0.018, 0.022], band: [0.62, 0.56, 0.48] }, { top: [0.05, 0.11, 0.26], legs: [0.05, 0.11, 0.26], hat: [0.022, 0.018, 0.020] },
+  { top: [0.58, 0.54, 0.47], legs: [0.035, 0.035, 0.05], hat: [0.55, 0.10, 0.05], brim: true }, { top: [0.09, 0.27, 0.16], legs: [0.12, 0.10, 0.08], hat: [0.025, 0.020, 0.022], pack: [0.34, 0.24, 0.05] }, { top: [0.52, 0.27, 0.05], legs: [0.04, 0.04, 0.06], hat: [0.03, 0.022, 0.02] },
+];
 
 const wave = (p: Person, side: number, t: number) => { const { upper, fore } = p.arms[side], x = side ? 1 : -1; upper.rotation.set(0, 0, x * (2.15 + 0.10 * Math.sin(t * 7))); fore.rotation.set(0, 0, x * (0.45 + 0.50 * Math.sin(t * 7 - 0.6))); };
 const rest = (p: Person, side: number, bend: number) => { const x = side ? 1 : -1; p.arms[side].upper.rotation.set(-0.1 - bend * 0.3, 0, x * 0.12); p.arms[side].fore.rotation.set(-bend, 0, 0); };
@@ -66,8 +71,20 @@ export function createLife(view: View, road: RoadQuery, terrain: TerrainQuery): 
       add({ s, root: pal }); add({ s, root: tool }); add({ s, root: man.root, move(t) { wave(man, out, t); rest(man, 1 - out, 0.35); man.root.rotation.z = 0.035 * Math.sin(t * 3.5); man.root.children[0].rotation.y = 0.06 * Math.sin(t * 1.7); } });
     }
   }
+  /** People who have stopped on the pass to watch the fight, and some by the lanterns at the finish. */
+  function onlookers(mat: THREE.Material) {
+    for (const q of WATCHERS) for (let i = 0; i < q.count; i++) {
+      const p = person(NIGHT[(i * 2 + q.look) % NIGHT.length], mat), s = q.s + i * 1.25, d = q.d + (i % 2) * 0.7 * Math.sign(q.d), k = 0.90 + r() * 0.12, off = r() * 9, act = q.turn === undefined ? 3 : (i + q.look) % 3; p.root.scale.setScalar(k); stand(p.root, s, d, (q.turn ?? 0) + (r() - 0.5) * 0.35);
+      add({ s, root: p.root, move(t) {
+        const u = t + off; if (act === 0) { p.arms[1].upper.rotation.set(-1.6 + 0.05 * Math.sin(u * 2), 0, 0.12); p.arms[1].fore.rotation.set(-0.08, 0, 0); rest(p, 0, 0.2); } // points
+        else if (act === 1) for (const a of [0, 1]) { p.arms[a].upper.rotation.set(-1.15, 0, (a ? -1 : 1) * 0.22); p.arms[a].fore.rotation.set(-0.75, 0, (a ? -1 : 1) * 0.25); } // films it
+        else if (act === 2) for (const a of [0, 1]) { p.arms[a].upper.rotation.set(-0.3, 0, (a ? 1 : -1) * (2.35 + 0.12 * Math.sin(u * 6))); p.arms[a].fore.rotation.set(-0.9, 0, (a ? -1 : 1) * 0.8); } // hands on head
+        else { wave(p, i % 2, u); rest(p, 1 - (i % 2), 0.3); } p.root.children[0].rotation.y = 0.07 * Math.sin(u * 0.9);
+      } });
+    }
+  }
   return {
-    init() { const mat = lifeMaterial(); if (track.id === 'bay') { cows(mat); hikers(mat); } else locals(mat); },
+    init() { const mat = lifeMaterial(); if (track.id === 'bay') { cows(mat); hikers(mat); } else if (track.id === 'pass') onlookers(mat); else locals(mat); },
     update({ dt, ride, paused }: FrameInfo) {
       if (!paused) clock += dt;
       for (const b of beings) { const near = b.s - ride.s, on = near > -25 && near < 330; if (on) b.move?.(clock, near); b.root.visible = on; }

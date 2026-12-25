@@ -6,7 +6,7 @@ export interface SettingsValues {
   cartoon: number;                                        // 1 = drawn look, 0 = realistic
   ghost: number;                                          // 1 = race your best run
   vehicle: number;                                        // 0 longboard, 1 the 86
-  track: number;                                          // 0 fjord, 1 Golden Gate: read by track.ts while the page loads
+  track: number;                                          // place in TRACK_IDS: 0 fjord, 1 Golden Gate, 2 Tokyo Pass. Read by track.ts while the page loads
 }
 export const DEFAULTS: SettingsValues = { blur: 1, shake: 1, roll: 1, fov: 1, master: 0.8, effects: 1, music: 0.6, resolution: 0.7, quality: 1, cartoon: 1, ghost: 1, vehicle: 0, track: 0 };
 /** What each graphics level means. Picking one also sets the sharpness slider, which can then be moved on its own. width: most pixels drawn across. */

@@ -26,6 +26,15 @@ const BAY: [number, AtmosphereValues][] = [
   [1, { zenith: [0.060, 0.10, 0.30], horizon: [0.38, 0.25, 0.36], glow: [1.7, 0.50, 0.23], sunColor: [1, 0.43, 0.28], sunIntensity: 1.4,
     skyLight: [0.52, 0.54, 1], groundLight: [0.28, 0.20, 0.27], ambient: 1.4, hazeDensity: 0.000060, exposure: 1.25, lamps: 1 }],
 ];
+/** A clear spring night: moonlight from ahead, the glow of the city to the right. Indigo in the forest, a little mist-grey in the valley. */
+const PASS: [number, AtmosphereValues][] = [
+  [0, { zenith: [0.0050, 0.0105, 0.040], horizon: [0.018, 0.030, 0.082], glow: [0.24, 0.095, 0.080], sunColor: [0.56, 0.72, 1], sunIntensity: 0.85,
+    skyLight: [0.34, 0.50, 1], groundLight: [0.17, 0.20, 0.42], ambient: 0.66, hazeDensity: 0.000050, exposure: 1.5, lamps: 1 }],
+  [0.4, { zenith: [0.0050, 0.0095, 0.040], horizon: [0.022, 0.028, 0.086], glow: [0.40, 0.145, 0.105], sunColor: [0.58, 0.72, 1], sunIntensity: 0.9,
+    skyLight: [0.36, 0.48, 1], groundLight: [0.24, 0.20, 0.38], ambient: 0.66, hazeDensity: 0.000046, exposure: 1.5, lamps: 1 }],
+  [1, { zenith: [0.0050, 0.0105, 0.038], horizon: [0.025, 0.038, 0.088], glow: [0.30, 0.115, 0.090], sunColor: [0.58, 0.74, 1], sunIntensity: 0.95,
+    skyLight: [0.36, 0.52, 1], groundLight: [0.20, 0.22, 0.38], ambient: 0.70, hazeDensity: 0.000046, exposure: 1.55, lamps: 1 }],
+];
 const FJORD: [number, AtmosphereValues][] = [
   [0, { zenith: [0.13, 0.25, 0.52], horizon: [0.50, 0.60, 0.80], glow: [1.45, 0.66, 0.30], sunColor: [1, 0.60, 0.36], sunIntensity: 1.5,
     skyLight: [0.38, 0.58, 1], groundLight: [0.357, 0.462, 0.693], ambient: 2.0, hazeDensity: 0.000085, exposure: 1.0, lamps: 0.25 }],
@@ -37,7 +46,7 @@ const FJORD: [number, AtmosphereValues][] = [
     skyLight: [0.24, 0.43, 1], groundLight: [0.105, 0.168, 0.357], ambient: 0.95, hazeDensity: 0.000145, exposure: 1.6, lamps: 1 }],
 ];
 
-const KEYS = track.id === 'bay' ? BAY : FJORD;
+const KEYS = { fjord: FJORD, bay: BAY, pass: PASS }[track.id];
 
 /** progress: 0 at the summit, 1 at the finish. */
 export function atmosphere(progress: number): AtmosphereValues {

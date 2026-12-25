@@ -12,3 +12,6 @@ export const SHOW: readonly Burst[] = (() => {
   }
   return out;
 })();
+
+/** The fight over Tokyo, a loop of so many seconds. Blows land at `hits` (0 the claw on the shield, 1 the blade), and the breath burns from `beam[0]` to `beam[1]`. */
+export const BOUT = { every: 14, hits: [3.2, 10.05], beam: [6.2, 8.8] } as const;

@@ -1,6 +1,6 @@
 // Which mountain is loaded. One page holds one track: choosing another in the menu loads the page again.
 // Shaders and meshes read these values once, while loading.
-export type TrackId = 'fjord' | 'bay';
+export type TrackId = 'fjord' | 'bay' | 'pass';
 
 export interface Track {
   id: TrackId; name: string; place: string;
@@ -13,9 +13,13 @@ export interface Track {
   glow: [number, number, number]; rays: [number, number, number];
   /** Winter: snow on the ground, snow poles, meltwater. */
   snow: boolean;
+  /** After dark: moon and stars, headlights, lit lanterns. */
+  night?: boolean;
   /** Roofed stretches, and the stretch with street lamps. Metres along the road. */
   galleries: readonly (readonly [number, number])[];
   street: readonly [number, number];
+  /** Stretches lit by lanterns that stand at the same spacing as the street lamps, on both sides. */
+  lanterns?: readonly (readonly [number, number])[];
   /** Bends with their own warning boards, where a hint helps. */
   hairpins: number;
 }
@@ -25,13 +29,18 @@ export const TRACKS: Record<TrackId, Track> = {
     galleries: [[1240, 1410], [2290, 2480], [3000, 3200], [4910, 5110]], street: [5350, 5975], hairpins: 3420 },
   bay: { id: 'bay', name: 'Golden Gate', place: 'San Francisco, sunset', key: 'bay.steep', terrain: '/data/bay.bin', demo: 2480, glow: [0.62, 0.085, -0.78], rays: [0.62, 0.115, -0.78], snow: false,
     galleries: [], street: [4390, 5880], hairpins: 3300 },
+  pass: { id: 'pass', name: 'Tokyo Pass', place: 'Japan, spring night', key: 'pass', terrain: '/data/pass.bin', demo: 1960, glow: [0.86, 0.05, -0.50], rays: [0.62, 0.30, -0.78], snow: false, night: true,
+    galleries: [], street: [3000, 5440], lanterns: [[40, 1000]], hairpins: 2960 },
 };
+
+/** The order in the menu, and the number each one is saved under. */
+export const TRACK_IDS = Object.keys(TRACKS) as TrackId[];
 
 /** Page address first (?track=bay), then the saved choice. In Node: the TRACK variable. */
 function chosen(): TrackId {
   const g = globalThis as { location?: { search?: string }; localStorage?: { getItem(k: string): string | null }; process?: { env?: Record<string, string | undefined> } };
   let id = g.process?.env?.TRACK ?? (g.location?.search ? new URLSearchParams(g.location.search).get('track') : null);
-  if (!id && g.location) try { id = JSON.parse(g.localStorage?.getItem('downhill.settings') ?? '{}').track ? 'bay' : 'fjord'; } catch { /* storage blocked */ }
-  return id === 'bay' ? 'bay' : 'fjord';
+  if (!id && g.location) try { id = TRACK_IDS[+JSON.parse(g.localStorage?.getItem('downhill.settings') ?? '{}').track] ?? 'fjord'; } catch { /* storage blocked */ }
+  return TRACK_IDS.find((t) => t === id) ?? 'fjord';
 }
 export const track: Track = TRACKS[chosen()];

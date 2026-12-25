@@ -36,10 +36,24 @@ const BAY: SectionDef[] = [
   { id: 'bridge', name: 'Golden Gate', kmh: 128, grade: 0.07, pieces: [
     S(60), T(65, 75), S(90), { straight: BRIDGE, grade: 0.035, bridge: true }, { straight: 40, grade: 0.04 }, { turn: -15, radius: 220, grade: 0.05 }, { straight: 250, grade: 0.05 }] },
 ];
+/** A mountain pass above Tokyo. The city lies to the right (+x) all the way; the overlook runs straight out towards it before the road drops down the face in six stacked bends. */
+const PASS: SectionDef[] = [
+  { id: 'shrine', name: 'Lantern Shrine', kmh: 90, grade: 0.085, pieces: [
+    S(90), T(-20, 150), S(60), T(45, 110), S(70), T(-55, 95), S(60), T(50, 105), S(80), T(-40, 120), S(60), T(30, 130), S(110)] },
+  { id: 'blossom', name: 'Blossom Road', kmh: 104, grade: 0.08, pieces: [
+    S(60), T(-50, 130), S(90), T(60, 120), S(80), T(-55, 110), S(100), T(45, 140), S(150)] },
+  { id: 'overlook', name: 'Tokyo Overlook', kmh: 112, grade: 0.075, pieces: [
+    S(60), T(50, 110), S(400), T(-75, 72), S(90), T(35, 110), S(70), T(-20, 130), S(80)] },
+  { id: 'stack', name: 'Stacked Hairpins', kmh: 86, grade: 0.09, pieces: [
+    S(60), T(160, 24), S(135), T(-160, 24), S(145), T(160, 24), S(135), T(-160, 24), S(145), T(160, 24), S(135), T(-160, 24), S(120)] },
+  { id: 'valley', name: 'Valley Mist', kmh: 130, grade: 0.07, pieces: [
+    S(60), T(-35, 180), S(150), T(40, 150), S(140), T(-30, 200), S(150), T(25, 160), S(340)] },
+];
 /** end: height of the road at the finish, above the water. from: where the road starts. tight: metres left out of the hairpin section at either end. */
 const DESIGNS: Record<TrackId, { sections: SectionDef[]; end: number; from: [number, number]; hair: Section['id']; tight: [number, number] }> = {
   fjord: { sections: FJORD, end: 7, from: [0, 0], hair: 'hairpins', tight: [30, 260] },
   bay: { sections: BAY, end: 24, from: [3200, 200], hair: 'switchbacks', tight: [30, 90] },
+  pass: { sections: PASS, end: 26, from: [0, 300], hair: 'stack', tight: [30, 90] },
 };
 
 /** The names of each track's areas, in order, without building the road. */
@@ -48,7 +62,7 @@ export const areaNames = (id: TrackId): string[] => DESIGNS[id].sections.map((q)
 export const HALF_WIDTH = 3.6;
 /** From the centre line to the barrier on the bridge: wider than the road, for arriving fast. */
 const BRIDGE_EDGE = 6.4;
-/** The drop-in: both tracks start steep, then ease into the first section's own grade. Metres (the change is spread over 60 m either side) and grade. */
+/** The drop-in: every track starts steep, then ease into the first section's own grade. Metres (the change is spread over 60 m either side) and grade. */
 const DROP_IN = { until: 180, grade: 0.2 };
 const FLAT_FINISH = 150;
 /** Road left after the finish line, for rolling to a stop. */
@@ -173,6 +187,11 @@ export function createRoad(id: TrackId = track.id): RoadQuery {
       return side === (Math.sin(at(HD, s)) > 0 ? -1 : 1) ? 'rail' : 'rock';
     }
     if (sec.id === 'bridge') return s < span![1] + 24 && (side > 0 || s > span![0] - 60) ? 'rail' : 'verge';
+    // The pass: mountain on the left, the city on the right.
+    if (sec.id === 'shrine') return 'verge';
+    if (sec.id === 'blossom') return side < 0 ? 'verge' : within(t, 330, 420) || within(t, 640, 730) ? 'rail' : 'verge';
+    if (sec.id === 'overlook') return side < 0 ? (within(t, 620, 860) ? 'rock' : 'verge') : t < 60 ? 'verge' : within(t, 110, 720) ? 'blocks' : 'rail';
+    if (sec.id === 'valley') return side < 0 ? (within(t, 60, 260) ? 'rock' : 'verge') : t < 330 ? 'rail' : 'verge';
     if (sec.id === 'summit') return side > 0 && within(t, 560, 700) ? 'blocks' : 'snow';
     if (sec.id === 'sweepers') {
       if (side < 0) return within(t, 420, 760) ? 'rock' : t < 60 ? 'snow' : 'verge';
@@ -182,8 +201,8 @@ export function createRoad(id: TrackId = track.id): RoadQuery {
       if (side < 0) return 'rock';
       return within(t, 300, 390) || within(t, 1010, 1100) ? 'blocks' : within(t, 700, 760) ? 'drop' : 'rail';
     }
-    if (sec.id === 'hairpins') {
-      if (t > len - 300) return side < 0 ? 'verge' : 'rail';
+    if (sec.id === 'hairpins' || sec.id === 'stack') {
+      if (t > len - (sec.id === 'stack' ? 110 : 300)) return side < 0 ? 'verge' : 'rail';
       // Rail along the downhill side of every leg and round the outside of every bend.
       const h = at(HD, s);
       const facing = Math.cos(h) >= 0 ? 1 : -1; // legs going -z have the valley on the right
@@ -229,9 +248,9 @@ export function createRoad(id: TrackId = track.id): RoadQuery {
     return lerp(ext[side][i], ext[side][i + 1], Math.min(1, c - i));
   };
 
-  // How tall a rock cutting is, 0-1: on the bay it grows and dies away over 80 m instead of standing up all at once.
+  // How tall a rock cutting is, 0-1: off the fjord it grows and dies away over 80 m instead of standing up all at once.
   const tall = { [-1]: new Float32Array(N).fill(1), [1]: new Float32Array(N).fill(1) } as Record<number, Float32Array>;
-  if (id === 'bay') for (const side of [-1, 1]) {
+  if (id !== 'fjord') for (const side of [-1, 1]) {
     const t = tall[side]; let run = 0;
     for (let i = 0; i < N; i++) t[i] = run = types[side][i] === 'rock' ? run + 1 : 0;
     run = 0; for (let i = N - 1; i >= 0; i--) { run = types[side][i] === 'rock' ? run + 1 : 0; t[i] = smoothstep(0, 80, Math.min(t[i], run)); }

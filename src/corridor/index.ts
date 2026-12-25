@@ -6,7 +6,7 @@ import type { View } from '../render/pipeline.ts';
 import { quality, type Settings } from '../core/settings.ts';
 import { atmo, skyBase, worldPos } from '../render/sky.ts';
 import { glowSide, groundSurface, mountainShadow, skyVisibility } from '../landscape/ground.ts';
-import { contactShade, setContact } from './contact.ts';
+import { contactShade, headlight, setContact } from './contact.ts';
 import { cartoon } from '../render/cartoon.ts';
 import { scan, scanAll } from '../render/surfaces.ts';
 import { buildProps, loadProps } from './props.ts';
@@ -16,7 +16,7 @@ import { asphaltTextures } from './asphalt.ts';
 import { buildGates } from './gates.ts';
 import { buildRush } from './rush.ts';
 import { track } from '../core/track.ts';
-import { cover, LAMP_EVERY, STREET, STREET_EVERY } from '../core/galleries.ts';
+import { cover, LAMP_EVERY, roadLight, STREET_EVERY } from '../core/galleries.ts';
 type N = any;
 const reflect: N = reflectNode;
 
@@ -61,7 +61,7 @@ export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuer
   function roadMaterial(): THREE.Material {
     const tex = asphaltTextures(), m = new THREE.MeshStandardNodeMaterial();
     const rd: N = attribute('aRoad', 'vec2'), d = rd.x, s = rd.y; // metres across, metres along this chunk
-    const lit: N = attribute('aLit', 'vec3'), roofed = lit.x, street = lit.y, chunk = lit.z;
+    const lit: N = attribute('aLit', 'vec3'), roofed = lit.x, street: N = lit.y.max(0), lantern: N = lit.y.negate().max(0), chunk = lit.z;
     const fine: N = texture(tex.grain, vec2(d, s).mul(0.5)), wear: N = texture(tex.wear, vec2(d.div(12.5).add(0.5), s.div(25)));
     const patch = mx_noise_float(worldPos.mul(vec3(0.11, 0, 0.11))).mul(0.5).add(0.5);
     // Tyre tracks are polished darker and smoother.
@@ -98,7 +98,8 @@ export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuer
     const toGlow: N = r.dot((atmo.glowDir as N)).max(0), shine: N = mix(atmo.zenith, (atmo.glow as N).mul(0.55), toGlow.pow(5)).mul(sheet).mul(0.55);
     m.emissiveNode = shine.add(skyBase(vec3(r.x, r.y.abs(), r.z)).mul(fres.mul(mix(float(0.14), float(0.8), puddle)).add(puddle.mul(0.02))).mul(roofed.mul(-0.8).add(1)).add(surface.mul(vec3(1.0, 0.58, 0.25)).mul(
       // Lamplight: a gentle ripple in the galleries (hard pools would flash about three times a second), pools under the street lamps.
-      roofed.mul(pool(LAMP_EVERY, 5).mul(0.35).add(0.65)).mul(3.0).add(street.mul(pool(STREET_EVERY, 4.6)).mul(smoothstep(6.5, 0, d.add(2).abs())).mul(3.4)))));
+      roofed.mul(pool(LAMP_EVERY, 5).mul(0.35).add(0.65)).mul(3.0).add(street.mul(pool(STREET_EVERY, 4.6)).mul(smoothstep(6.5, 0, d.add(2).abs())).mul(3.4))
+      .add(lantern.mul(pool(STREET_EVERY / 2, 3.0)).mul(smoothstep(0.6, 4.2, d.abs()).mul(0.75).add(0.25)).mul(3.6))))).add(surface.mul(headlight));
     return m;
   }
 
@@ -108,7 +109,7 @@ export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuer
     const p: N = worldPos, g2 = mx_noise_float(p.mul(2.3)).mul(0.5).add(0.5), base: N = (normalWorldGeometry as N).normalize();
     const ground = groundSurface(base, k.x, k.y, float(0.3)), grit = scan('gravel', p.xz.div(1.9)), crust = scanAll('crust', base, 2.6), lumps = scanAll('crust', base, 13), bank: N = attribute('aBank', 'float');
     // Verge: scanned gravel with dirt worked into it. Ploughed banks: lumps of old snow and road dirt.
-    const gravel = mix(vec3(0.050, 0.050, 0.054), vec3(0.092, 0.089, 0.086), g2).mul(grit.tone).mul(track.snow ? vec3(1) : vec3(1.75, 1.35, 0.95));
+    const gravel = mix(vec3(0.050, 0.050, 0.054), vec3(0.092, 0.089, 0.086), g2).mul(grit.tone).mul(track.snow || track.night ? vec3(1) : vec3(1.75, 1.35, 0.95));
     // Crumbly where the plough threw it, smooth where the wind has packed it, with faint layers from each snowfall.
     const crumbly = smoothstep(0.35, 0.75, mx_noise_float(p.mul(vec3(0.33, 0.8, 0.33))).mul(0.6).add(lumps.height.mul(0.5)).add(0.2)), layers = mx_noise_float(vec3(p.x.mul(0.12), p.y.mul(3.6).add(g2.mul(0.8)), p.z.mul(0.12)));
     const bankNormal: N = base.sub(crust.bump.mul(crumbly.mul(0.55).add(0.08))).sub(lumps.bump.mul(1.0)).sub(vec3(0, 1, 0).mul(layers.mul(0.12))).normalize().toVar();
@@ -123,7 +124,7 @@ export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuer
     // Lamp pools climb the wall beside each gallery lamp, and snow at the foot of a face throws cold light back up it.
     const q = fract(spot.y.add(0.5)).sub(0.5).mul(LAMP_EVERY / 4.5), poolLight = q.mul(q).negate().exp().mul(0.6).add(0.4);
     const bounce = base.y.oneMinus().clamp().mul(spot.z).mul(roofed.oneMinus()).mul(ground.cover.oneMinus()).mul(0.32);
-    m.emissiveNode = ground.color.mul(vec3(1.0, 0.58, 0.25).mul(roofed).mul(poolLight).mul(1.05).add((atmo.horizon as N).mul(bounce)));
+    m.emissiveNode = ground.color.mul(vec3(1.0, 0.58, 0.25).mul(roofed).mul(poolLight).mul(1.05).add((atmo.horizon as N).mul(bounce)).add(headlight));
     m.roughnessNode = mix(float(1), float(0.45), damp);
     (m as N).receivedShadowNode = mountainShadow; m.aoNode = mix(float(1), skyVisibility, 0.55); // same baked light as the terrain it meets
     return m;
@@ -163,7 +164,7 @@ export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuer
         };
         add(grid(CHUNK / 2 + 1, HALF * 2 + 1, (r, c, out) => {
           const d = (c / HALF - 1) * HALF_WIDTH; road.toWorld(s0 + r * 2, d, 0.03 * (1 - (d / HALF_WIDTH) ** 2), w); out[0] = w.x; out[1] = w.y; out[2] = w.z;
-        }, { aAcross: { size: 3, fn: (r) => { const q = road.sample(s0 + r * 2).right; return [q.x, q.y, q.z]; } }, aRoad: { size: 2, fn: (r, c) => [(c / HALF - 1) * HALF_WIDTH, r * 2] }, aLit: { size: 3, fn: (r) => { const s = s0 + r * 2; return [cover(s), s > STREET[0] - 12 && s < STREET[1] + 12 ? 1 : 0, s0 / CHUNK]; } },
+        }, { aAcross: { size: 3, fn: (r) => { const q = road.sample(s0 + r * 2).right; return [q.x, q.y, q.z]; } }, aRoad: { size: 2, fn: (r, c) => [(c / HALF - 1) * HALF_WIDTH, r * 2] }, aLit: { size: 3, fn: (r) => { const s = s0 + r * 2; return [cover(s), roadLight(s), s0 / CHUNK]; } },
           uv: { size: 2, fn: (r, c) => [(c / HALF - 1) * HALF_WIDTH * 0.5, r] } }, centre, false), roadMat);
 
         for (const side of [-1, 1] as const) {

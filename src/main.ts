@@ -19,7 +19,7 @@ import { createCar } from './car/index.ts';
 import { loadSurfaces } from './render/surfaces.ts';
 import { loadTerrain } from './landscape/terrain.ts';
 import { createLandscape } from './landscape/index.ts';
-import { track, TRACKS, type TrackId } from './core/track.ts';
+import { track, TRACK_IDS, TRACKS, type TrackId } from './core/track.ts';
 import { createCorridor } from './corridor/index.ts';
 import { createCamera } from './speed/camera.ts';
 import { createTrails } from './speed/trails.ts';
@@ -29,8 +29,8 @@ import { createLife } from './life/index.ts';
 import { createUi, type Screen } from './ui/index.ts';
 
 // Debug options: ?s=2400 start there  &speed=30 rolling (m/s)  &auto=1 scripted driver  &replay=1 recorded run
-//   &ghost=1 race the recorded run, &lead=1 seconds ahead  &rate=6 fast-forward  &keep=1 save the result anyway
-//   &track=fjord|bay picks the track without saving it
+//   &ghost=1 race the recorded run, &lead=1 seconds ahead  &rate=6 fast-forward  &clock=6 seconds already gone by  &keep=1 save the result anyway
+//   &track=fjord|bay|pass picks the track without saving it
 //   &drive=86|board picks the vehicle without saving it
 //   &look=real|cartoon picks the drawing style without saving it
 //   &screen=title|pause|settings|results opens that screen (any of these options skips the title otherwise)
@@ -57,7 +57,7 @@ async function start() {
     title: () => { show('title'); jump(DEMO, 30, 'teleport'); }, settings: () => { from = screen; show('settings'); }, back: () => show(from),
     scores: () => { from = screen; show('scores'); }, board: (id, v) => scores(id, v).refresh(),
     // Another track is another page load: everything on it is built while loading.
-    go: (t) => { if (t === track.id) return; settings.set({ track: +(t === 'bay') }); const u = new URL(location.href); u.searchParams.delete('track'); if (u.href === location.href) location.reload(); else location.replace(u); },
+    go: (t) => { if (t === track.id) return; settings.set({ track: TRACK_IDS.indexOf(t) }); const u = new URL(location.href); u.searchParams.delete('track'); if (u.href === location.href) location.reload(); else location.replace(u); },
     pick: (v) => { if (v === vehicle) return; settings.set({ vehicle: +(v === '86') }); board(v); jump(DEMO, 30, 'teleport'); },
   });
   const replay = q.has('replay') ? new Replay(await (await fetch('/data/replay.json')).json(), road) : null;
@@ -67,7 +67,7 @@ async function start() {
   let rival: Ghost | null = null;
   settings.watch((v) => ghost.show(v.ghost > 0));
   // The camera goes first: it also keeps the world centred on the rider.
-  const systems: System[] = [createCamera(view, road, settings), createLandscape(view, road, terrain), createCorridor(view, road, terrain, settings), ...(track.id === 'bay' ? [(await import('./bay/index.ts')).createBay(view, road, terrain, settings)] : []), createLife(view, road, terrain), rider, car, ghost, createSpindrift(view, settings), createTrails(view), createAudio(settings, road), ui];
+  const systems: System[] = [createCamera(view, road, settings), createLandscape(view, road, terrain), createCorridor(view, road, terrain, settings), ...(track.id === 'bay' ? [(await import('./bay/index.ts')).createBay(view, road, terrain, settings)] : track.id === 'pass' ? [(await import('./pass/index.ts')).createPass(view, road, terrain, settings)] : []), createLife(view, road, terrain), rider, car, ghost, createSpindrift(view, settings), createTrails(view), createAudio(settings, road), ui];
   for (const s of systems) await s.init?.();
   /** Swaps what is on the road. */
   function board(v: Vehicle) { vehicle = v; ({ sim, pilot, records } = garage[v]); rider.show(v === 'board'); car.show(v === '86'); ui.vehicle(v); ui.best(records.best, !!records.ghost); }
@@ -82,7 +82,7 @@ async function start() {
   /** Seconds between the finish line and the results. The bridge has a show to watch first; Space skips it. */
   const outro = road.span ? 9 : 2;
   let screen: Screen = 'ride', from: Screen = 'title', done = 0, let_go = false;
-  let paused = false, hold = 0, time = 0, replayT = 0;
+  let paused = false, hold = 0, time = num('clock', 0), replayT = 0;
   const auto: InputState = { steer: 0, tuck: 0, brake: 0, slide: false };
   const IDLE: InputState = { steer: 0, tuck: 0, brake: 0, slide: false };
   const useAuto = q.get('auto') === '1' || shot > 0;
@@ -159,7 +159,9 @@ async function start() {
     show(wanted ?? 'title'); jump(wanted && debug ? startS : DEMO, wanted && debug ? startV : 30, 'teleport');
   } else jump(startS, startV, 'start');
   document.getElementById('loading')?.remove();
-  if (shot > 0) Object.assign(w, { async __orbit(x: number, y: number, z: number, look: number) { // walks round the car or rider: tools and close-up pictures
+  if (shot > 0) Object.assign(w, { async __look(from: number[], to: number[], fov: number) { // looks from one place in the world to another
+    const cam = view.camera; view.toScene({ x: from[0], y: from[1], z: from[2] }, cam.position); cam.fov = fov; cam.updateProjectionMatrix(); const o = cam.position.clone(); view.toScene({ x: to[0], y: to[1], z: to[2] }, o); cam.lookAt(o); cam.updateMatrixWorld(); for (let i = 0; i < 24; i++) { view.render(1 / 60); await new Promise(requestAnimationFrame); }
+  }, async __orbit(x: number, y: number, z: number, look: number) { // walks round the car or rider: tools and close-up pictures
     const cam = view.camera, root = vehicle === '86' ? car.root : rider.root, o = root.position, d = cam.position.clone().set(x, y, z).applyQuaternion(root.quaternion), at = view.toScene({ x: o.x + d.x, y: o.y + d.y, z: o.z + d.z }, cam.position); cam.fov = 34; cam.updateProjectionMatrix();
     cam.lookAt(at.x - d.x, o.y + look, at.z - d.z); cam.updateMatrixWorld(); for (let i = 0; i < 24; i++) { view.render(1 / 60); await new Promise(requestAnimationFrame); }
   } });

@@ -24,7 +24,7 @@ export interface Edge {
 }
 
 export interface Section {
-  id: 'summit' | 'sweepers' | 'cliff' | 'hairpins' | 'fjord' | 'redwoods' | 'hawkhill' | 'headlands' | 'switchbacks' | 'bridge';
+  id: 'summit' | 'sweepers' | 'cliff' | 'hairpins' | 'fjord' | 'redwoods' | 'hawkhill' | 'headlands' | 'switchbacks' | 'bridge' | 'shrine' | 'blossom' | 'overlook' | 'stack' | 'valley';
   name: string;
   start: number;
   end: number;

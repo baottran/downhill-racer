@@ -50,5 +50,5 @@ export function shapeBay(road: RoadQuery) {
   }
   /** Highest the ground may be on the seaward side, so nothing comes between the road and the view. */
   const ceiling = (x: number, z: number) => { if (z > -700 || z < -2700 || x < 800 || x > 3700) return Infinity; const { y, dz, dist } = slope(x, z); return dz < -45 && dist < 900 ? y + dz * 0.36 - 2 : Infinity; };
-  return { compose, ceiling };
+  return { compose, ceiling, mid: [0, -5120, 8, 4096, 6144], near: [960, -2560, 4, 2496, 2944] };
 }

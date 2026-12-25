@@ -1,7 +1,8 @@
 // The whole sound of the game as one graph. The live game and the offline check both build exactly this.
 import type { EdgeType, FrameInfo, GameEvent, ResetReason, RideState, RoadQuery } from '../core/types.ts';
 import { clamp, rng, smoothstep } from '../core/noise.ts';
-import { SHOW } from '../core/show.ts';
+import { track } from '../core/track.ts';
+import { BOUT, SHOW } from '../core/show.ts';
 import type { Noises } from './buffers.ts';
 import { Kit, Par, Pool, type Hit } from './kit.ts';
 import { Scrape, Slide, Wheels, Wind, Wobble, pace, type Around, type Rub } from './layers.ts';
@@ -54,7 +55,7 @@ export class SoundGraph {
   private passing: Passing | null; private passed: Cursor | null;
   private cracks: Float32Array; private cracked: Cursor;
   private rand = rng(42);
-  private bridge: boolean; private since = 0; private nextBoom = 0;
+  private bridge: boolean; private since = 0; private nextBoom = 0; private lastBout = 0;
   private paused = false;
   private lastS = NaN; private lastCrash = 0;
   private lastBite = -9; private lastRespawn = -9; private lastRub = -9;
@@ -117,7 +118,7 @@ export class SoundGraph {
     if (t - this.lastRub > 0.07) this.rub = null;
     this.scrape.update(this.rub, this.rubForce, this.rubSide, r.speed, this.around.gravel);
     if (r.mode === 'riding' && r.speed > 1) this.pass(r, t);
-    this.tumble(r, t); this.fireworks(r, f.dt, t);
+    this.tumble(r, t); this.fireworks(r, f.dt, t); this.bout(r, f.time, t);
     this.music.update(f.dt, r);
   }
 
@@ -190,6 +191,13 @@ export class SoundGraph {
       this.hits.play(t, i % 2 ? CLACK : THUD, k, pan, 0.85 + 0.3 * this.rand()); this.hits.play(t, CRUNCH, k * 0.45, -pan, 0.8);
     }
     this.lastCrash = c;
+  }
+  /** The giants on the pass: far-off thunder with each blow, a long rumble with the breath. Louder at the overlook. */
+  private bout(r: RideState, now: number, t: number): void {
+    if (track.id !== 'pass') return; const at = now % BOUT.every, was = this.lastBout; this.lastBout = at; if (at < was || at - was > 0.5 || r.mode === 'finished') return;
+    const near = smoothstep(1500, 2100, r.s) * (1 - 0.65 * smoothstep(2700, 4300, r.s)); if (near < 0.05) return; const due = (x: number) => was < x && at >= x;
+    BOUT.hits.forEach((h, i) => { if (due(h + 0.35)) { this.hits.play(t, BOOM, near * 0.85, 0.35, i ? 0.72 : 0.6); this.hits.play(t + 0.16, BOOM, near * 0.4, 0.2, 0.5); } });
+    for (let q = BOUT.beam[0]; q < BOUT.beam[1]; q += 0.32) if (due(q)) this.hits.play(t, BOOM, near * 0.24, 0.35, 0.5 + 0.1 * this.rand());
   }
   private fireworks(r: RideState, dt: number, t: number): void {
     if (r.mode !== 'finished' || !this.bridge) { this.since = this.nextBoom = 0; return; }

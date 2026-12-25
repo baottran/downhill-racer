@@ -5,7 +5,7 @@ import type { RoadQuery, System, TerrainQuery } from '../core/types.ts';
 import type { View } from '../render/pipeline.ts';
 import { atmo, fogAmount, fogColor, hazeAmount, hazeColor, skyBase, worldPos } from '../render/sky.ts';
 import { clamp, rng } from '../core/noise.ts';
-import { bakedNormal, detailTile, groundSurface, heightTexture, mountainShadow, skyVisibility, useBakedMaps } from './ground.ts';
+import { bakedNormal, detailTile, groundSurface, heightTexture, mountainShadow, skyVisibility, streetGlow, useBakedMaps } from './ground.ts';
 import { decodeTree, DOMAIN, loadTerrain, type BakedTerrain, type TerrainLevel } from './terrain.ts';
 import { track } from '../core/track.ts';
 type N = any;
@@ -59,6 +59,7 @@ export function createLandscape(view: View, road: RoadQuery, terrain: TerrainQue
     const material = (far: boolean) => {
       const mat = new THREE.MeshStandardNodeMaterial({ roughness: 1 }), ground = groundSurface(bakedNormal, float(0), smoothstep(300, 60, off.sub(along.mul(t)).length()).mul(smoothstep(0.86, 0.95, bakedNormal.y)).mul(0.75), float(1), far);
       mat.colorNode = ground.color; mat.normalNode = (cameraViewMatrix as N).mul(vec4(ground.normal, 0)).xyz.normalize();
+      if (track.night) mat.emissiveNode = streetGlow;
       mat.aoNode = skyVisibility.mul(0.65).add(0.35); // light also bounces off the snow opposite
       (mat as N).receivedShadowNode = mountainShadow; return mat;
     };
@@ -66,7 +67,7 @@ export function createLandscape(view: View, road: RoadQuery, terrain: TerrainQue
 
     // Merge far, sparse pieces to keep draw calls down.
     const groups = new Map<string, number[]>();
-    pieces.forEach((ix, k) => { if (!ix.length) return; const px = k % side, pz = (k / side) | 0, [x0, x1, z0, z1] = track.snow ? [4, 8, 7, 14] : [6, 9, 9, 14], coarse = px < x0 || px > x1 || pz < z0 || pz > z1 ? 4 : 1, key = coarse > 1 ? `c${px >> 2},${pz >> 2}` : `${px},${pz}`; const g = groups.get(key) ?? []; for (const i of ix) g.push(i); groups.set(key, g); });
+    pieces.forEach((ix, k) => { if (!ix.length) return; const px = k % side, pz = (k / side) | 0, [x0, x1, z0, z1] = track.snow ? [4, 8, 7, 14] : track.night ? [5, 8, 10, 14] : [6, 9, 9, 14], coarse = px < x0 || px > x1 || pz < z0 || pz > z1 ? 4 : 1, key = coarse > 1 ? `c${px >> 2},${pz >> 2}` : `${px},${pz}`; const g = groups.get(key) ?? []; for (const i of ix) g.push(i); groups.set(key, g); });
     const box = new THREE.Box3(), v = new THREE.Vector3();
     for (const [key, ix] of groups) {
       const geo = new THREE.BufferGeometry();

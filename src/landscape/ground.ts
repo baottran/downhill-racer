@@ -5,6 +5,7 @@ import { Fn, cameraPosition, float, fract, fwidth, mix, mx_noise_float, smoothst
 import { atmo, worldPos } from '../render/sky.ts';
 import { track } from '../core/track.ts';
 import { GROVE } from '../core/grove.ts';
+import { PLAIN } from '../core/plain.ts';
 import { scan, scanAll } from '../render/surfaces.ts';
 import { H_BASE, H_STEP, type TerrainLevel } from './terrain.ts';
 import { detailTexture } from './detail.ts';
@@ -71,7 +72,7 @@ export function glowSide(base: N, detailed: N): N {
  *  `far` leaves out the close-up scans, which have blurred to their average beyond a kilometre or so.
  *  `base` is the smooth normal. rockiness 0-1 pushes toward bare rock; snow -1 to 1 pushes away from or toward snow; 1 always covers. */
 export function groundSurface(base: N, rockiness: N, snow: N, relief: N = float(1), far = false): { color: N; normal: N; cover: N; rock: N } {
-  return track.snow ? winterGround(base, rockiness, snow, relief, far) : coastGround(base, rockiness, relief, far);
+  return track.snow ? winterGround(base, rockiness, snow, relief, far) : track.night ? passGround(base, rockiness, relief, far) : coastGround(base, rockiness, relief, far);
 }
 /** 1 under the redwoods. Matches grove() in core. */
 export const underTrees: N = Fn(() => {
@@ -115,6 +116,36 @@ function coastGround(base: N, rockiness: N, relief: N, far: boolean): { color: N
   const town = smoothstep(-4050, -4350, p.z).mul(smoothstep(-4600, -4000, p.x)), streets = mix(mix(vec3(0.13, 0.125, 0.12), vec3(0.30, 0.285, 0.27), crumb), scrub.mul(1.4), smoothstep(0.50, 0.62, blotch.add(smoothstep(110, 230, p.y).mul(0.3))));
   const shore = smoothstep(0.6, 3.4, p.y.add(crumb.mul(2)));
   return { color: mix(mix(wild, moss, underTrees), streets, town).mul(shore.mul(0.75).add(0.25)).mul(skyVisibility.mul(0.25).add(0.75)), normal: rough, cover: float(0), rock: steep.max(rockiness) };
+}
+/** Where petals lie: along the cherry trees of the pass, thinning out away from the road. 0-1. */
+export const petals: N = track.night ? Fn(() => { const p: N = worldPos; return smoothstep(-640, -740, p.z).mul(smoothstep(-1640, -1500, p.z)).mul(smoothstep(-420, -250, p.x)).mul(smoothstep(190, 40, p.x)); })().toVar() : float(0);
+/** Single petals, about a hand apart, where `petals` is high. */
+export const petalSpecks = (share: N): N => { const q: N = (worldPos as N).xz.mul(5.5), id = q.floor(), h: N = fract(id.dot(vec2(12.9898, 78.233)).sin().mul(43758.5453)), at = q.fract().sub(vec2(h.mul(9).fract(), h.mul(17).fract()).mul(0.5).add(0.25)); return step(share.oneMinus(), h).mul(smoothstep(0.24, 0.14, at.length())); };
+/** 1 in the city, 0 on the mountain and in the fields at its foot. */
+export const town: N = track.night ? Fn(() => { const p: N = worldPos; return smoothstep(PLAIN.foot + 130, PLAIN.foot + 330, p.x.add(mx_noise_float(p.div(260)).mul(160))).mul(smoothstep(46, 26, p.y)).mul(smoothstep(1.5, 4, p.y)); })().toVar() : float(0);
+/** Light in the streets of the city: main roads and side streets, melting into an even glow far off. */
+export const streetGlow: N = track.night ? Fn(() => {
+  const p: N = (worldPos as N).xz, q = vec2(p.x.mul(0.97).add(p.y.mul(0.24)), p.y.mul(0.97).sub(p.x.mul(0.24))).toVar(), foot = fwidth(q).length().max(0.5).toVar();
+  const lines = (every: number, wide: number): N => { const g = (v: N): N => smoothstep(float(wide / 2).add(foot), 0, v.div(every).fract().sub(0.5).abs().mul(every)).mul(float(wide / 2).div(foot.mul(0.6).add(wide / 2))); return g(q.x).max(g(q.y)); };
+  const busy = mx_noise_float((worldPos as N).div(420)).mul(0.5).add(0.6);
+  return vec3(1.0, 0.52, 0.20).mul(lines(170, 14).mul(1.5)).add(vec3(1.0, 0.70, 0.42).mul(lines(43, 6).mul(0.42))).add(vec3(0.030, 0.018, 0.016)).mul(busy).mul(town);
+})() : vec3(0);
+/** A Japanese mountain in spring, by moonlight: moss and bamboo grass, wet grey rock, needles under the cedars, petals under the cherries, flooded fields at the foot, snow on the great peak. */
+function passGround(base: N, rockiness: N, relief: N, far: boolean): { color: N; normal: N; cover: N; rock: N } {
+  const p: N = worldPos, n: N = base, big: N = rockDetail(n, float(127)).toVar(), mid = mixedScan(n, 41, 67, soft(46, 3)), near = far ? { tone: float(1), height: float(0.5), bump: vec3(0) } as { tone: N; height: N; bump: N } : mixedScan(n, 5.2, 8.3, soft(11, 9));
+  const steep: N = smoothstep(0.80, 0.62, n.y.add(soft(38, 5).sub(0.5).mul(0.2))).max(rockiness).toVar(), rough: N = n.sub((near.bump as N).mul(0.7).add(mid.bump.mul(0.5)).add(big.xyz.mul(0.4).mul(relief)).mul(steep.mul(0.85).add(0.15))).normalize().toVar();
+  const broad: N = soft(60, 1).toVar(), crumb: N = far ? broad : soft(4.3, 2).mul(0.6).add(tile.sample(p.xz.mul(1 / 17)).w.mul(0.4)).toVar(), fine: N = tile.sample(p.xz.mul(1 / 3.7)).w.toVar();
+  const green = mix(vec3(0.020, 0.045, 0.026), vec3(0.075, 0.125, 0.050), crumb.mul(0.6).add(fine.mul(0.5)).add(broad.mul(0.3)).sub(0.25).clamp()), wood = mix(vec3(0.010, 0.022, 0.018), vec3(0.030, 0.055, 0.036), crumb); // woods cover the slopes further off
+  const stone = mix(vec3(0.050, 0.056, 0.066), vec3(0.165, 0.170, 0.180), big.w.mul(0.5).add(mid.height.mul(0.5))).mul(near.tone).mul(near.height.mul(0.8).add(0.6));
+  const litter = mix(mix(vec3(0.022, 0.014, 0.010), vec3(0.070, 0.040, 0.024), crumb.mul(0.5).add(fine.mul(0.6))), vec3(0.034, 0.062, 0.022), smoothstep(0.45, 0.62, crumb).mul(0.8));
+  const lie = (petals as N).mul(smoothstep(0.25, 0.75, crumb.mul(0.7).add(fine.mul(0.4)))), distant = far ? float(1) : smoothstep(90, 420, p.sub(cameraPosition.sub(atmo.origin)).length());
+  // Fields: squares of still water with grass banks between them.
+  const field = p.xz.div(vec2(46, 30)).add(vec2(p.z.div(30).floor().mul(0.37), 0)), rim = field.fract().sub(0.5).abs(), pond = smoothstep(0.47, 0.455, rim.x).mul(smoothstep(0.46, 0.44, rim.y)).mul(smoothstep(0.985, 0.996, n.y)).mul(smoothstep(34, 24, p.y)).mul(step(p.z, -2300)).mul((town as N).oneMinus());
+  const wild = mix(mix(green, wood, distant.mul(0.75)), stone, steep), snowy = smoothstep(980, 1240, p.y.add(big.w.sub(0.5).mul(420)).add(broad.sub(0.5).mul(260)));
+  let c: N = mix(wild, litter, (underTrees as N).mul(steep.oneMinus()));
+  c = mix(c, vec3(0.74, 0.44, 0.53), lie.mul(0.55).max(far ? 0 : petalSpecks((petals as N).mul(0.55)).mul(0.9)).mul(steep.oneMinus()));
+  c = mix(c, vec3(0.012, 0.018, 0.034), pond); c = mix(c, vec3(0.032, 0.032, 0.040), town); c = mix(c, vec3(0.62, 0.70, 0.86), snowy);
+  return { color: c.mul(skyVisibility.mul(0.25).add(0.75)), normal: mix(rough, n, pond.max(town)).normalize(), cover: float(0), rock: steep };
 }
 function winterGround(base: N, rockiness: N, snow: N, relief: N, far: boolean): { color: N; normal: N; cover: N; rock: N } {
   const p: N = worldPos, n: N = base;

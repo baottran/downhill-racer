@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { RoadQuery, TerrainQuery } from '../core/types.ts';
 import type { View } from '../render/pipeline.ts';
 import { atmo, worldPos } from '../render/sky.ts';
+import { headlight } from '../corridor/contact.ts';
 import { mountainShadow } from '../landscape/ground.ts';
 import { GROVE, grove } from '../core/grove.ts';
 import { fbm, lerp, noise3, rng } from '../core/noise.ts';
@@ -28,24 +29,24 @@ function spray(kind: 'needles' | 'fern'): THREE.CanvasTexture {
 
 /** Sunlight coming through leaves when you look towards it. */
 const through: N = (positionWorld as N).sub(cameraPosition).normalize().dot(atmo.glowDir as N).max(0).pow(3);
-function leaves(kind: 'needles' | 'fern', dark: N, light: N): THREE.Material {
+export function leaves(kind: 'needles' | 'fern', dark: N, light: N): THREE.Material {
   const t: N = texture(spray(kind)), m = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: 0.85, alphaTest: 0.3 }), depth: N = attribute('shade', 'float');
   const clump = mx_noise_float((worldPos as N).mul(0.16)).mul(0.5).add(0.5), c: N = mix(dark, light, t.r.mul(0.55).add(clump.mul(0.5)).sub(0.05).clamp()).mul(depth);
   m.colorNode = vec4(c, t.a.mul(1.25)); m.mrtNode = noInk;
-  m.emissiveNode = c.mul(atmo.glow as N).mul((through as N).mul(smoothstep(0.35, 0.8, clump)).mul(1.5));
+  m.emissiveNode = c.mul(atmo.glow as N).mul((through as N).mul(smoothstep(0.35, 0.8, clump)).mul(1.5)).add(c.mul(headlight));
   m.normalNode = (cameraViewMatrix as N).mul(vec4((normalWorldGeometry as N).mul(0.45).add(vec3(0, 0.85, 0)), 0)).xyz.normalize();
   const sway: N = (time as N).mul(0.9).add(float(instanceIndex as N).mul(2.1)); m.positionNode = (positionLocal as N).add(vec3(sway.sin(), 0, sway.mul(0.7).cos()).mul(kind === 'fern' ? 0.02 : 0.10).mul((uv() as N).y));
   (m as N).receivedShadowNode = mountainShadow; return m;
 }
 
 /** A card bent along its length, growing from the origin along +z and sagging. shade: darker near the trunk and lower down. */
-function card(len: number, wide: number, droop: number, shade: number): THREE.BufferGeometry {
+export function card(len: number, wide: number, droop: number, shade: number): THREE.BufferGeometry {
   const g = new THREE.PlaneGeometry(wide, len, 1, 2), p = g.attributes.position, s = new Float32Array(p.count);
   for (let i = 0; i < p.count; i++) { const t = p.getY(i) / len + 0.5; p.setXYZ(i, p.getX(i), -droop * len * t * t + 0.10 * len * t, t * len); s[i] = shade * (0.55 + 0.45 * t); }
   g.setAttribute('shade', new THREE.BufferAttribute(s, 1)); g.computeVertexNormals(); return g;
 }
 
-function redwood(seed: number, far: boolean): { trunk: THREE.BufferGeometry; crown: THREE.BufferGeometry; height: number } {
+export function redwood(seed: number, far: boolean): { trunk: THREE.BufferGeometry; crown: THREE.BufferGeometry; height: number } {
   const r = rng(seed), H = 50 + r() * 16, R = 0.95 + r() * 0.75, sides = far ? 7 : 14, rings = far ? 4 : 12, trunk = new THREE.CylinderGeometry(1, 1, H, sides, rings, true).translate(0, H / 2, 0), p = trunk.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const y = Math.max(0, p.getY(i)), t = Math.min(1, y / H), a = Math.atan2(p.getZ(i), p.getX(i)), flare = 1 + 0.75 * Math.exp(-y / 1.7), flute = far ? 1 : 1 + 0.10 * Math.sin(a * 5 + seed) * Math.exp(-y / 9) + 0.05 * Math.sin(a * 9 + 1.3 * seed);
@@ -137,9 +138,9 @@ export function buildTrees(view: View, road: RoadQuery, terrain: TerrainQuery): 
 }
 
 /** Beams of low sun slanting down between the trunks, brightest when you look towards the sun. */
-export function buildShafts(view: View, road: RoadQuery): void {
+export function buildShafts(view: View, road: RoadQuery, until = 1120, tint: N = atmo.glow): void {
   const [gx, , gz] = [0.62, 0, -0.78], r = rng(88), geo = new THREE.PlaneGeometry(1, 1, 1, 6), list: THREE.Matrix4[] = [], along = new THREE.Vector3(gx, 0.62, gz).normalize(), X = new THREE.Vector3(), Z = new THREE.Vector3();
-  for (let s = 20; s < 1120; s += 7) {
+  for (let s = 20; s < until; s += 7) {
     const w = road.toWorld(s, (r() - 0.5) * 34), long = 34 + r() * 16, wide = 3 + r() * 5;
     X.set(-gz, 0, gx).applyAxisAngle(along, (r() - 0.5) * 1.6).normalize(); Z.crossVectors(X, along);
     const m = new THREE.Matrix4().makeBasis(X.clone().multiplyScalar(wide), along.clone().multiplyScalar(long), Z.clone()); m.setPosition(w.x + along.x * long * 0.45, w.y + along.y * long * 0.45, w.z + along.z * long * 0.45); list.push(m);
@@ -147,6 +148,6 @@ export function buildShafts(view: View, road: RoadQuery): void {
   const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false }), u: N = uv(), away = (positionWorld as N).sub(cameraPosition).length();
   const soft = (u.x as N).mul(Math.PI).sin().pow(2.2).mul(smoothstep(0, 0.25, u.y)).mul(smoothstep(1, 0.55, u.y));
   const dust = mx_noise_float((worldPos as N).mul(0.35).add(vec3(0, (time as N).mul(0.12), 0))).mul(0.3).add(0.8);
-  m.colorNode = (atmo.glow as N).mul(soft).mul(dust).mul((through as N).mul(0.17).add(0.020)).mul(smoothstep(11, 22, away)).mul(smoothstep(190, 90, away)); m.maskNode = away.greaterThan(11); // never in front of the rider: it would hide how they move
+  m.colorNode = tint.mul(soft).mul(dust).mul((through as N).mul(0.17).add(0.020)).mul(smoothstep(11, 22, away)).mul(smoothstep(190, 90, away)); m.maskNode = away.greaterThan(11); // never in front of the rider: it would hide how they move
   m.mrtNode = lightOnly; scatter(view, geo, m, list, 120);
 }
