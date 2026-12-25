@@ -36,3 +36,6 @@ kbd{font:600 .82em ui-sans-serif,system-ui,sans-serif;display:inline-block;paddi
 @media (prefers-reduced-motion:reduce){.pop{animation-duration:1.7s;animation-name:fade}@keyframes fade{0%,100%{opacity:0}15%,75%{opacity:1}}}
 .pick{display:flex;gap:4px;padding:4px;border-radius:12px;background:#0b122080;border:1px solid #fff3}.menu .pick button{font-size:20px;padding:6px 18px}
 .menu .pick button[aria-pressed=true]{background:#ffc369;color:#0b1220;text-shadow:none}.menu .pick button:focus-visible{outline:2px solid #f3f7ff;outline-offset:2px}.menu .pick button[aria-pressed=false]:focus{background:#ffffff2e;color:inherit}
+.ui::before,.ui::after{content:'';position:absolute;left:0;right:0;height:9vh;background:#05070d;transform:scaleY(0);transition:transform .9s cubic-bezier(.3,0,.2,1)}
+.ui::before{top:0;transform-origin:50% 0}.ui::after{bottom:0;transform-origin:50% 100%;content:'Space: results';font-size:14px;line-height:9vh;text-align:center;color:#f3f7ffa0;text-shadow:none}
+.finale .ui::before,.finale .ui::after{transform:none}.hud{transition:opacity .5s}.finale .hud{opacity:0}

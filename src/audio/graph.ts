@@ -1,6 +1,7 @@
 // The whole sound of the game as one graph. The live game and the offline check both build exactly this.
 import type { EdgeType, FrameInfo, GameEvent, ResetReason, RideState, RoadQuery } from '../core/types.ts';
 import { clamp, rng, smoothstep } from '../core/noise.ts';
+import { SHOW } from '../core/show.ts';
 import type { Noises } from './buffers.ts';
 import { Kit, Par, Pool, type Hit } from './kit.ts';
 import { Scrape, Slide, Wheels, Wind, Wobble, pace, type Around, type Rub } from './layers.ts';
@@ -34,6 +35,9 @@ const NEAR: Hit = { noise: 1.7, from: 1900, to: 520, q: 1.5, attack: 0.05, decay
 const RISE: Hit = { noise: 0.5, from: 300, to: 1100, q: 1.2, tone: 0.07, pitch: 293.66, attack: 0.35, decay: 0.2 };
 const SURGE: Hit = { noise: 1.5, from: 180, to: 820, q: 0.6, tone: 0.3, pitch: 52, pitchTo: 96, attack: 0.09, hold: 0.12, decay: 0.42 };
 const BELL: Hit = { tone: 0.12, pitch: 587.33, attack: 0.02, decay: 0.45 };
+/** A firework a few hundred metres off: a deep thump, then a crackle. */
+const BOOM: Hit = { noise: 1.3, from: 240, to: 70, q: 0.5, tone: 0.55, pitch: 74, pitchTo: 34, attack: 0.008, hold: 0.05, decay: 0.34 };
+const CRACKLE: Hit = { noise: 0.5, from: 2600, to: 1500, q: 0.8, attack: 0.12, hold: 0.25, decay: 0.3 };
 const TUMBLE = [0.16, 0.34, 0.5, 0.7, 0.86, 1.05]; // seconds into the crash
 
 export class SoundGraph {
@@ -50,6 +54,7 @@ export class SoundGraph {
   private passing: Passing | null; private passed: Cursor | null;
   private cracks: Float32Array; private cracked: Cursor;
   private rand = rng(42);
+  private bridge: boolean; private since = 0; private nextBoom = 0;
   private paused = false;
   private lastS = NaN; private lastCrash = 0;
   private lastBite = -9; private lastRespawn = -9; private lastRub = -9;
@@ -78,7 +83,7 @@ export class SoundGraph {
     this.slide = new Slide(kit, layer('slide', 0.34)); this.wobble = new Wobble(kit, layer('wobble', 0.85)); this.scrape = new Scrape(kit, layer('scrape', 0.8));
     this.hits = new Pool(kit, 10, layer('hits', 0.85, this.dip));
     this.whooshes = new Pool(kit, 12, layer('passing', 0.2, bed)); this.clicks = new Pool(kit, 5, this.layers.wheels);
-    this.music = new Music(kit, this.musicDuck);
+    this.music = new Music(kit, this.musicDuck); this.bridge = !!road?.span;
     this.passing = road ? listPassing(road) : null; this.passed = this.passing && new Cursor(this.passing.at);
     this.cracks = listCracks(road?.length ?? 6100); this.cracked = new Cursor(this.cracks);
     this.walls = road ? [wallTable(road, -1), wallTable(road, 1)] : null;
@@ -112,7 +117,7 @@ export class SoundGraph {
     if (t - this.lastRub > 0.07) this.rub = null;
     this.scrape.update(this.rub, this.rubForce, this.rubSide, r.speed, this.around.gravel);
     if (r.mode === 'riding' && r.speed > 1) this.pass(r, t);
-    this.tumble(r, t);
+    this.tumble(r, t); this.fireworks(r, f.dt, t);
     this.music.update(f.dt, r);
   }
 
@@ -185,6 +190,14 @@ export class SoundGraph {
       this.hits.play(t, i % 2 ? CLACK : THUD, k, pan, 0.85 + 0.3 * this.rand()); this.hits.play(t, CRUNCH, k * 0.45, -pan, 0.8);
     }
     this.lastCrash = c;
+  }
+  private fireworks(r: RideState, dt: number, t: number): void {
+    if (r.mode !== 'finished' || !this.bridge) { this.since = this.nextBoom = 0; return; }
+    this.since += dt;
+    for (let b; (b = SHOW[this.nextBoom]) && b.t + 0.3 < this.since; this.nextBoom++) { // sound arrives late, though sooner than it really would
+      const pan = clamp(b.right / 260, -0.8, 0.8), k = clamp(b.size / 70, 0.5, 1) * (this.since > 10 ? 0.45 : 0.75);
+      this.hits.play(t, BOOM, k, pan, 0.8 + 0.4 * this.rand()); if (b.kind === 2) this.hits.play(t + 0.25, CRACKLE, k * 0.4, pan, 0.9 + 0.3 * this.rand());
+    }
   }
   private respawn(t: number): void {
     if (t - this.lastRespawn < 0.5) return; // told twice: by the event and by reset()

@@ -8,6 +8,8 @@ import { atmo, worldPos } from '../render/sky.ts';
 import { mountainShadow } from '../landscape/ground.ts';
 import { GROVE, grove } from '../core/grove.ts';
 import { fbm, lerp, noise3, rng } from '../core/noise.ts';
+import { trodden } from '../life/places.ts';
+import { fallsClearing } from './falls.ts';
 import { lightOnly, noInk, scatter, type N } from './kit.ts';
 
 /** One drooping spray of needles, or a fern frond, drawn once. */
@@ -88,12 +90,13 @@ export function buildTrees(view: View, road: RoadQuery, terrain: TerrainQuery): 
   const kinds = [11, 12, 13, 14].map((s) => redwood(s, false)), backs = [15, 16].map((s) => redwood(s, true)), r = rng(404);
   const near: THREE.Matrix4[][] = kinds.map(() => []), far: THREE.Matrix4[][] = backs.map(() => []), Q = new THREE.Quaternion(), E = new THREE.Euler(), P = new THREE.Vector3(), V = new THREE.Vector3();
   const stand = (x: number, y: number, z: number, k: number, lean = 0.03, ky = k) => new THREE.Matrix4().compose(P.set(x, y, z), Q.setFromEuler(E.set((r() - 0.5) * lean, r() * 6.283, (r() - 0.5) * lean)), V.set(k, ky, k));
-  const G = GROVE, CELL = 8.2;
+  const G = GROVE, CELL = 8.2, open = fallsClearing(road);
   for (let x = G.x - G.wide; x < G.x + G.wide; x += CELL) for (let z = G.z0 - 40; z < G.z1; z += CELL) {
     const X = x + r() * CELL * 0.9, Z = z + r() * CELL * 0.9, pick = r(), w = grove(X, Z), n = road.nearest(X, Z), a = n.dist, behind = Z > 230 && Math.abs(X - 3200) < 10;
     if (a < 8.4 || behind || r() > w * (a < 22 ? 0.72 : 0.5)) continue;
     const y = terrain.height(X, Z) - 0.7, k = 0.72 + r() * 0.55;
-    if (a < 58) near[Math.floor(pick * kinds.length)].push(stand(X, y, Z, k)); else far[Math.floor(pick * backs.length)].push(stand(X, y, Z, k));
+    const tree = stand(X, y, Z, k); if (open(X, Z)) continue;
+    if (a < 58) near[Math.floor(pick * kinds.length)].push(tree); else far[Math.floor(pick * backs.length)].push(tree);
   }
   kinds.forEach((t, i) => { scatter(view, t.trunk, bark, near[i], 90); scatter(view, t.crown, green, near[i], 90); }); backs.forEach((t, i) => { scatter(view, t.trunk, bark, far[i], 160); scatter(view, t.crown, green, far[i], 160); });
 
@@ -102,7 +105,7 @@ export function buildTrees(view: View, road: RoadQuery, terrain: TerrainQuery): 
   const fern = mergeGeometries(parts)!, ferns: THREE.Matrix4[] = [];
   for (let s = 0; s < 1175; s += 0.42) for (const side of [-1, 1]) {
     const d = side * (5.9 + r() ** 1.7 * 17), w = road.toWorld(s, d), lush = noise3(w.x * 0.07, 4, w.z * 0.07) * 0.5 + 0.5; if (r() > lush * 1.25 * grove(w.x, w.z)) continue;
-    ferns.push(stand(w.x, road.shoulderHeight(s, d) - 0.05, w.z, 0.7 + r() * 0.9, 0.3));
+    const plant = stand(w.x, road.shoulderHeight(s, d) - 0.05, w.z, 0.7 + r() * 0.9, 0.3); if (!trodden(s, d) && !open(w.x, w.z, true)) ferns.push(plant);
   }
   scatter(view, fern, fernMat, ferns, 60);
 

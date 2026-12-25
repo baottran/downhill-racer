@@ -9,8 +9,8 @@ import { clamp, lerp, noise3, smoothstep } from '../core/noise.ts';
 const SIGHT = [[0.9, 0.35], [1.5, 0.4], [2.2, 0.25]] as const;
 
 export function createCamera(view: View, road: RoadQuery, settings: Settings): System {
-  const cam = view.camera, pos = new THREE.Vector3(), look = new THREE.Vector3(), rider = new THREE.Vector3(), t: Vec3 = { x: 0, y: 0, z: 0 };
-  let height = 1.6, side = 0, aheadD = 0, roll = 0, drift = 0, turn = 0, steep = 0, lag = 0, lagV = 0, lastV = 0, jolt = 0, tele = 0, hfov = 70, heading = 0, fresh = true;
+  const cam = view.camera, pos = new THREE.Vector3(), look = new THREE.Vector3(), rider = new THREE.Vector3(), hero = new THREE.Vector3(), aim = new THREE.Vector3(), t: Vec3 = { x: 0, y: 0, z: 0 };
+  let height = 1.6, side = 0, aheadD = 0, roll = 0, drift = 0, turn = 0, steep = 0, since = 0, lag = 0, lagV = 0, lastV = 0, jolt = 0, tele = 0, hfov = 70, heading = 0, fresh = true;
   const ease = (v: number, target: number, rate: number, dt: number) => lerp(v, target, 1 - Math.exp(-rate * dt));
 
   function update({ dt, time, ride, events, paused, vehicle }: FrameInfo) {
@@ -62,7 +62,22 @@ export function createCamera(view: View, road: RoadQuery, settings: Settings): S
     look.y += steep * pos.distanceTo(look) * 0.075;
     cam.position.copy(pos); cam.up.set(0, 1, 0); cam.lookAt(look);
 
-    roll = ease(roll, -(ride.lean * 0.13 + bend * 0.035) * fast * S.roll, 5 * k, dt || 1e-3);
+    // The bridge finish: a second after the line the camera swings low all the way round the rider, then settles behind them,
+    // looking up at the tower, the sunset and the fireworks.
+    since = ride.mode === 'finished' && road.span ? since + dt : 0;
+    const show = smoothstep(1, 2.4, since);
+    if (show > 0) {
+      const u = clamp((since - 1) / 6, 0, 1), swing = lerp(0, 5.85, u * u * u * (u * (u * 6 - 15) + 10)) + 0.02 * Math.max(0, since - 6), end = smoothstep(4.2, 7, since);
+      const R = (car ? lerp(6.6, 6.2, end) : lerp(3.6, 3.3, end)), side2 = clamp(ride.d - Math.sin(swing) * R, -9.6, 9.6), over = smoothstep(5.2, 6.8, Math.abs(side2));
+      const tall = Math.max(lerp(car ? 1.25 : 1.05, car ? 0.75 : 0.50, end), over * 1.45);
+      road.toWorld(ride.s - Math.cos(swing) * R, side2, tall, t); view.toScene(t, hero);
+      // Aim at the rider, then drift off to the right of them and up, so they stand to one side of the view.
+      const yaw = Math.atan2(rider.x - hero.x, -(rider.z - hero.z)) + end * (car ? 0.26 : 0.30), up = lerp(car ? -0.02 : 0.02, 0.20, end);
+      aim.set(hero.x + Math.sin(yaw) * 10, hero.y + up * 10, hero.z - Math.cos(yaw) * 10);
+      cam.position.lerp(hero, show); look.lerp(aim, show); cam.lookAt(look);
+    }
+
+    roll = ease(roll, -(ride.lean * 0.13 + bend * 0.035) * fast * S.roll * (1 - show), 5 * k, dt || 1e-3);
     // Road buzz grows with speed; a boost lands as one firm jolt that dies away.
     const a = 0.005 * S.shake * (fast * fast * 0.8 + ride.slide * 0.35 + tele * 0.45 + ride.rush * 0.5 + jolt * 2.2 + ride.wobble * 0.5);
     cam.rotateZ(roll + a * noise3(time * 17, 1, 0)); cam.rotateX(a * noise3(time * 23, 2, 0)); cam.rotateY(a * 0.7 * noise3(time * 19, 3, 0));

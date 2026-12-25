@@ -24,6 +24,7 @@ import { createCamera } from './speed/camera.ts';
 import { createTrails } from './speed/trails.ts';
 import { createSpindrift } from './speed/spindrift.ts';
 import { createAudio } from './audio/index.ts';
+import { createLife } from './life/index.ts';
 import { createUi, type Screen } from './ui/index.ts';
 
 // Debug options: ?s=2400 start there  &speed=30 rolling (m/s)  &auto=1 scripted driver  &replay=1 recorded run
@@ -61,7 +62,7 @@ async function start() {
   let rival: Ghost | null = null;
   settings.watch((v) => ghost.show(v.ghost > 0));
   // The camera goes first: it also keeps the world centred on the rider.
-  const systems: System[] = [createCamera(view, road, settings), createLandscape(view, road, terrain), createCorridor(view, road, terrain, settings), ...(track.id === 'bay' ? [(await import('./bay/index.ts')).createBay(view, road, terrain, settings)] : []), rider, car, ghost, createSpindrift(view, settings), createTrails(view), createAudio(settings, road), ui];
+  const systems: System[] = [createCamera(view, road, settings), createLandscape(view, road, terrain), createCorridor(view, road, terrain, settings), ...(track.id === 'bay' ? [(await import('./bay/index.ts')).createBay(view, road, terrain, settings)] : []), createLife(view, road, terrain), rider, car, ghost, createSpindrift(view, settings), createTrails(view), createAudio(settings, road), ui];
   for (const s of systems) await s.init?.();
   /** Swaps what is on the road. */
   function board(v: Vehicle) { vehicle = v; ({ sim, pilot, records } = garage[v]); rider.show(v === 'board'); car.show(v === '86'); ui.vehicle(v); ui.best(records.best, !!records.ghost); }
@@ -73,7 +74,9 @@ async function start() {
   const startS = num('s', 0), startV = num('speed', 0), shot = num('shot', 0);
   const debug = ['s', 'speed', 'auto', 'replay', 'shot', 'drive'].some((k) => q.has(k)), wanted = q.get('screen') as Screen | null;
   const keep = startS === 0 && (!debug || q.get('keep') === '1'), rate = num('rate', 1);
-  let screen: Screen = 'ride', from: Screen = 'title', done = 0;
+  /** Seconds between the finish line and the results. The bridge has a show to watch first; Space skips it. */
+  const outro = road.span ? 9 : 2;
+  let screen: Screen = 'ride', from: Screen = 'title', done = 0, let_go = false;
   let paused = false, hold = 0, time = 0, replayT = 0;
   const auto: InputState = { steer: 0, tuck: 0, brake: 0, slide: false };
   const IDLE: InputState = { steer: 0, tuck: 0, brake: 0, slide: false };
@@ -83,12 +86,14 @@ async function start() {
     sim.reset(s, v, reason); copyState(sim.state, prev); copyState(sim.state, draw); hold = 0; replayT = 0; queue.drain();
     for (const y of systems) y.reset?.(reason, draw);
     if (reason === 'respawn') return;
-    log.clear(); recorder.clear(); done = 0;
+    log.clear(); recorder.clear(); done = 0; let_go = false;
     if (reason !== 'teleport') records.refresh();
     const run = reason === 'teleport' ? null : stand ?? (startS === 0 ? records.ghost : null);
     rival = run && new Ghost(run, road, startS, num('lead', 0)); ghost.race(rival, vehicle);
     if (!demoing()) recorder.step(sim.state);
   }
+  /** Space, or A on a pad, pressed afresh during the show. */
+  const skipped = () => { const held = input.state.slide; if (!held) let_go = true; return outro > 2 && done > 1 && held && let_go; };
   const demoing = () => screen === 'title' || (screen === 'settings' && from === 'title');
   /** Opens a screen. The world keeps moving behind the title and the results; it stands still behind the rest. */
   function show(next: Screen) {
@@ -125,10 +130,11 @@ async function start() {
         else {
           log.add(draw, events, dt * rate);
           // Let the rider roll out under the finish gate before the results come up.
-          if (sim.state.mode === 'finished' && screen === 'ride' && (done += dt) > 2) { ui.results(log.result, keep ? records.offer(log.result, recorder.data) : null); ui.best(records.best, !!records.ghost); show('results'); }
+          if (sim.state.mode === 'finished' && screen === 'ride' && ((done += dt) > outro || skipped())) { ui.results(log.result, keep ? records.offer(log.result, recorder.data) : null); ui.best(records.best, !!records.ghost); show('results'); }
         }
       }
     } else if (input.riding) input.poll();
+    app.classList.toggle('finale', outro > 2 && done > 0.8 && screen === 'ride');
     ui.rival(rival && !demo && settings.values.ghost > 0 && draw.mode !== 'finished' ? rival.gap(draw.time, draw.s) : null);
     const info: FrameInfo = { dt, time, ride: draw, events, paused, vehicle };
     view.updateAtmosphere(Math.min(1, draw.s / (road.finish + 70)), draw);
