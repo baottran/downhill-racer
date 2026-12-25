@@ -273,6 +273,6 @@ export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuer
       buildRush(group, road, place, instanced); buildGates(group, road, place, instanced); const thin = buildProps(group, road, props); unwatch = settings.watch((v) => thin(quality(v).plants));
       if (boards.length) instanced(new THREE.BoxGeometry(1.1, 0.5, 0.03), board, boards);
     },
-    update({ ride }) { setContact(ride); },
+    update({ ride, vehicle }) { setContact(ride, vehicle); },
   };
 }

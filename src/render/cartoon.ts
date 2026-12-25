@@ -35,13 +35,16 @@ export function flatPaint(part: string, c: number[]): number[] {
 }
 
 /** Two tones with a hard edge, a few drawn folds, and a rim where the last light catches the outline. `fold` is 0-1, highest along a crease; `glow` is the strength of the rim. */
-export function celShade(fold: N, cloth: N, glow = 0.55): N {
+export const celShade = (fold: N, cloth: N, glow = 0.55): N => asPicked(celFlat(fold, cloth, glow));
+/** Through the tone curve backwards, so colours come out as picked. */
+export const asPicked = (c: N): N => c.clamp(0, 0.97).oneMinus().log().negate().div(BRIGHT).mul(level);
+/** The two tones by themselves, before `asPicked`. */
+export function celFlat(fold: N, cloth: N, glow = 0.55): N {
   const paint: N = attribute('toon', 'vec3'), n: N = normalView, light = n.dot(vec3(0.46, 0.80, 0.38).normalize()).sub(fold.mul(cloth).mul(0.34));
   const lit = smoothstep(0.10, 0.14, light), top = smoothstep(0.80, 0.84, light), shaded = paint.mul(vec3(0.42, 0.34, 0.56)).add(vec3(0.004, 0.005, 0.016));
   const rim: N = float(1).sub(n.dot((positionView as N).negate().normalize()).max(0)), edge = smoothstep(0.66, 0.70, rim).mul(smoothstep(0.1, 0.4, n.x.add(n.y)));
-  const flat: N = mix(mix(shaded, paint, lit), paint.mul(1.12).add(0.02), top.mul(0.7)), c: N = mix(flat, vec3(1.0, 0.80, 0.52), edge.mul(glow).mul(track.snow ? 1 : smoothstep(0.03, 0.4, paint.x.max(paint.y).max(paint.z)).mul(0.85).add(0.15))).clamp(0, 0.97); // a black shirt hardly catches it
-  // Through the tone curve backwards, so these come out as picked.
-  return c.oneMinus().log().negate().div(BRIGHT).mul(level);
+  const flat: N = mix(mix(shaded, paint, lit), paint.mul(1.12).add(0.02), top.mul(0.7));
+  return mix(flat, vec3(1.0, 0.80, 0.52), edge.mul(glow).mul(track.snow ? 1 : smoothstep(0.03, 0.4, paint.x.max(paint.y).max(paint.z)).mul(0.85).add(0.15))).clamp(0, 0.97); // a black shirt hardly catches it
 }
 
 /** Ink where the shape changes. Sampled from the scene before frames are blended, which keeps the lines steady. */

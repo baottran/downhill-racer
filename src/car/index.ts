@@ -3,8 +3,8 @@ import * as THREE from 'three/webgpu';
 import type { FrameInfo, RideState, System } from '../core/types.ts';
 import { clamp, lerp } from '../core/noise.ts';
 import type { View } from '../render/pipeline.ts';
-import { paintedMaterial } from '../rider/figure.ts';
 import { CAR_SIZE, createCarModel } from './body.ts';
+import { carPaint } from './paint.ts';
 import { createTyres } from './tyres.ts';
 
 /** Follows a ride state with a car model. Also used by the ghost. */
@@ -27,7 +27,7 @@ export function createCarMotion(model: ReturnType<typeof createCarModel>) {
 }
 
 export function createCar(view: Pick<View, 'world'>): System & { readonly root: THREE.Group; show(on: boolean): void } {
-  const material = paintedMaterial(0.05), model = createCarModel(material), motion = createCarMotion(model), tyres = createTyres(view.world); model.root.name = 'car'; view.world.add(model.root);
+  const material = carPaint(), model = createCarModel(material), motion = createCarMotion(model), tyres = createTyres(view.world); model.root.name = 'car'; view.world.add(model.root);
   return {
     root: model.root,
     show(on) { model.root.visible = on; tyres.marks.visible = on; tyres.reset(true); tyres.smoke.visible = false; },
