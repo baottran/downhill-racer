@@ -4,6 +4,7 @@ import { attribute, float, mix, mx_noise_float, smoothstep, vec3 } from 'three/t
 import type { RoadQuery } from '../core/types.ts';
 import { cover, COLUMN_EVERY, GALLERIES, LAMP_EVERY, STREET, STREET_EVERY } from '../core/galleries.ts';
 import { rng } from '../core/noise.ts';
+import { track } from '../core/track.ts';
 import { atmo, worldPos } from '../render/sky.ts';
 
 type N = any;
@@ -47,7 +48,7 @@ export function buildRush(group: THREE.Group, road: RoadQuery, place: Place, ins
 
   // Snow poles: tall, thin and close, the way Norwegian mountain roads are marked in winter.
   const rnd = rng(23), poles: THREE.Matrix4[] = [], tilt = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1);
-  for (let s = 8; s < STREET[0]; s += 9) {
+  for (let s = 8; track.snow && s < STREET[0]; s += 9) {
     if ((s > 3500 && s < 4430) || cover(s) > 0) continue; // the hairpins have their own boards
     for (const side of [-1, 1] as const) {
       const e = road.edge(s, side); if (s > 2200 && e.type === 'blocks') continue; // keep the big views open

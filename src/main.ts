@@ -18,6 +18,7 @@ import { createCar } from './car/index.ts';
 import { loadSurfaces } from './render/surfaces.ts';
 import { loadTerrain } from './landscape/terrain.ts';
 import { createLandscape } from './landscape/index.ts';
+import { track } from './core/track.ts';
 import { createCorridor } from './corridor/index.ts';
 import { createCamera } from './speed/camera.ts';
 import { createTrails } from './speed/trails.ts';
@@ -27,6 +28,7 @@ import { createUi, type Screen } from './ui/index.ts';
 
 // Debug options: ?s=2400 start there  &speed=30 rolling (m/s)  &auto=1 scripted driver  &replay=1 recorded run
 //   &ghost=1 race the recorded run, &lead=1 seconds ahead  &rate=6 fast-forward  &keep=1 save the result anyway
+//   &track=fjord|bay picks the track without saving it
 //   &drive=86|board picks the vehicle without saving it
 //   &look=real|cartoon picks the drawing style without saving it
 //   &screen=title|pause|settings|results opens that screen (any of these options skips the title otherwise)
@@ -34,8 +36,8 @@ import { createUi, type Screen } from './ui/index.ts';
 const q = new URLSearchParams(location.search), num = (k: string, d: number) => (q.has(k) ? Number(q.get(k)) : d);
 const w = window as unknown as { __ready?: boolean; __info?: unknown; __gpu?: number[] };
 const STEP = 1 / 120;
-/** Where the title screen's ride begins: the cliff road, with the fjord ahead. */
-const DEMO = 2215;
+/** Where the title screen's ride begins, with the best view ahead. */
+const DEMO = track.demo;
 
 async function start() {
   const app = document.getElementById('app')!, road = createRoad(), settings = new Settings(), input = new Input(), queue = new EventQueue();
@@ -43,11 +45,13 @@ async function start() {
   const view = await createView(app, settings, { webgl: q.get('gl') === '1', fx: q.get('fx') ?? undefined });
   const [terrain] = await Promise.all([loadTerrain(road), loadSurfaces()]), log = new RunLog();
   // Each vehicle has its own physics, scripted driver, records and ghost.
-  const garage = { board: { sim: createRideSim(road), pilot: autopilot, records: new Records('fjord') }, '86': { sim: createCarSim(road), pilot: carPilot, records: new Records('fjord.86') } };
+  const garage = { board: { sim: createRideSim(road), pilot: autopilot, records: new Records(track.key) }, '86': { sim: createCarSim(road), pilot: carPilot, records: new Records(`${track.key}.86`) } };
   let vehicle: Vehicle = (q.get('drive') ?? (settings.values.vehicle ? '86' : 'board')) === '86' ? '86' : 'board', { sim, pilot, records } = garage[vehicle];
   const ui = createUi(app, road, settings, {
     start: () => { show('ride'); jump(startS, startV, 'start'); }, resume: () => show('ride'), restart: () => { show('ride'); jump(startS, startV, 'restart'); },
     title: () => { show('title'); jump(DEMO, 30, 'teleport'); }, settings: () => { from = screen; show('settings'); }, back: () => show(from),
+    // Another track is another page load: everything on it is built while loading.
+    go: (t) => { if (t === track.id) return; settings.set({ track: +(t === 'bay') }); const u = new URL(location.href); u.searchParams.delete('track'); if (u.href === location.href) location.reload(); else location.replace(u); },
     pick: (v) => { if (v === vehicle) return; settings.set({ vehicle: +(v === '86') }); board(v); jump(DEMO, 30, 'teleport'); },
   });
   const replay = q.has('replay') ? new Replay(await (await fetch('/data/replay.json')).json(), road) : null;
@@ -57,7 +61,7 @@ async function start() {
   let rival: Ghost | null = null;
   settings.watch((v) => ghost.show(v.ghost > 0));
   // The camera goes first: it also keeps the world centred on the rider.
-  const systems: System[] = [createCamera(view, road, settings), createLandscape(view, road, terrain), createCorridor(view, road, terrain, settings), rider, car, ghost, createSpindrift(view, settings), createTrails(view), createAudio(settings, road), ui];
+  const systems: System[] = [createCamera(view, road, settings), createLandscape(view, road, terrain), createCorridor(view, road, terrain, settings), ...(track.id === 'bay' ? [(await import('./bay/index.ts')).createBay(view, road, terrain)] : []), rider, car, ghost, createSpindrift(view, settings), createTrails(view), createAudio(settings, road), ui];
   for (const s of systems) await s.init?.();
   /** Swaps what is on the road. */
   function board(v: Vehicle) { vehicle = v; ({ sim, pilot, records } = garage[v]); rider.show(v === 'board'); car.show(v === '86'); ui.vehicle(v); ui.best(records.best, !!records.ghost); }

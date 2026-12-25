@@ -1,0 +1,37 @@
+// Which mountain is loaded. One page holds one track: choosing another in the menu loads the page again.
+// Shaders and meshes read these values once, while loading.
+export type TrackId = 'fjord' | 'bay';
+
+export interface Track {
+  id: TrackId; name: string; place: string;
+  /** Key for best runs and ghosts. */
+  key: string;
+  terrain: string;
+  /** Where the title screen's ride begins, metres along the road. */
+  demo: number;
+  /** Direction of the low sun: seen in the sky, and (higher) where rays fan out from. */
+  glow: [number, number, number]; rays: [number, number, number];
+  /** Winter: snow on the ground, snow poles, meltwater. */
+  snow: boolean;
+  /** Roofed stretches, and the stretch with street lamps. Metres along the road. */
+  galleries: readonly (readonly [number, number])[];
+  street: readonly [number, number];
+  /** Bends with their own warning boards, where a hint helps. */
+  hairpins: number;
+}
+
+export const TRACKS: Record<TrackId, Track> = {
+  fjord: { id: 'fjord', name: 'Fjord', place: 'Norway, winter dusk', key: 'fjord', terrain: '/data/terrain.bin', demo: 2215, glow: [0.62, 0.05, -0.78], rays: [0.62, 0.30, -0.78], snow: true,
+    galleries: [[1240, 1410], [2290, 2480], [3000, 3200], [4910, 5110]], street: [5350, 5975], hairpins: 3420 },
+  bay: { id: 'bay', name: 'Golden Gate', place: 'San Francisco, sunset', key: 'bay', terrain: '/data/bay.bin', demo: 2480, glow: [0.62, 0.085, -0.78], rays: [0.62, 0.115, -0.78], snow: false,
+    galleries: [], street: [4390, 5880], hairpins: 3300 },
+};
+
+/** Page address first (?track=bay), then the saved choice. In Node: the TRACK variable. */
+function chosen(): TrackId {
+  const g = globalThis as { location?: { search?: string }; localStorage?: { getItem(k: string): string | null }; process?: { env?: Record<string, string | undefined> } };
+  let id = g.process?.env?.TRACK ?? (g.location?.search ? new URLSearchParams(g.location.search).get('track') : null);
+  if (!id && g.location) try { id = JSON.parse(g.localStorage?.getItem('downhill.settings') ?? '{}').track ? 'bay' : 'fjord'; } catch { /* storage blocked */ }
+  return id === 'bay' ? 'bay' : 'fjord';
+}
+export const track: Track = TRACKS[chosen()];

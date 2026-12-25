@@ -7,6 +7,7 @@ import { atmo, hazeAmount, hazeColor, skyBase, worldPos } from '../render/sky.ts
 import { clamp, rng } from '../core/noise.ts';
 import { bakedNormal, detailTile, groundSurface, heightTexture, mountainShadow, skyVisibility, useBakedMaps } from './ground.ts';
 import { decodeTree, DOMAIN, loadTerrain, type BakedTerrain, type TerrainLevel } from './terrain.ts';
+import { track } from '../core/track.ts';
 type N = any;
 
 /** Metres the ground drops under the roadside mesh, which covers that strip. Full height again just inside its outer lip. */
@@ -22,6 +23,7 @@ export function createLandscape(view: View, road: RoadQuery, terrain: TerrainQue
     return (x, z) => {
       if (!near.has(key(x, z))) return 0;
       const n = road.nearest(x, z); let d = n.d;
+      if (road.span && n.s > road.span[0] && n.s < road.span[1]) return 0; // open ground under a bridge
       if (n.s <= 0.01 || n.s >= road.length - 0.01) { // the strip runs on 100 m past both ends
         const p = road.sample(n.s), a = Math.abs((x - p.x) * p.forward.x + (z - p.z) * p.forward.z);
         if (a > 92) return 0; if (a > 1) d = (x - p.x) * p.right.x + (z - p.z) * p.right.z;
@@ -64,7 +66,7 @@ export function createLandscape(view: View, road: RoadQuery, terrain: TerrainQue
 
     // Merge far, sparse pieces to keep draw calls down.
     const groups = new Map<string, number[]>();
-    pieces.forEach((ix, k) => { if (!ix.length) return; const px = k % side, pz = (k / side) | 0, coarse = px < 4 || px > 8 || pz < 7 || pz > 14 ? 4 : 1, key = coarse > 1 ? `c${px >> 2},${pz >> 2}` : `${px},${pz}`; const g = groups.get(key) ?? []; for (const i of ix) g.push(i); groups.set(key, g); });
+    pieces.forEach((ix, k) => { if (!ix.length) return; const px = k % side, pz = (k / side) | 0, [x0, x1, z0, z1] = track.snow ? [4, 8, 7, 14] : [6, 9, 9, 14], coarse = px < x0 || px > x1 || pz < z0 || pz > z1 ? 4 : 1, key = coarse > 1 ? `c${px >> 2},${pz >> 2}` : `${px},${pz}`; const g = groups.get(key) ?? []; for (const i of ix) g.push(i); groups.set(key, g); });
     const box = new THREE.Box3(), v = new THREE.Vector3();
     for (const [key, ix] of groups) {
       const geo = new THREE.BufferGeometry();
@@ -101,7 +103,8 @@ export function createLandscape(view: View, road: RoadQuery, terrain: TerrainQue
       const mountain = mix(slope, skyBase(normalize(vec3(r.x, 0.10, r.z))).mul(0.6), float(1).sub((far.mul(atmo.haze).mul(-1.0) as N).exp()));
       const facing = max(n.dot(eye.negate()), 0), mirror = float(1).sub(facing).pow(5).mul(mix(float(0.74), float(0.55), ruffled)).add(0.03);
       const depth = heightAt(p.xz), shallow = smoothstep(-9, 0, depth);
-      const body = mix((atmo.zenith as N).mul(0.045), (atmo.horizon as N).mul(vec3(0.05, 0.075, 0.075)), shallow);
+      const body = track.snow ? mix((atmo.zenith as N).mul(0.045), (atmo.horizon as N).mul(vec3(0.05, 0.075, 0.075)), shallow)
+        : mix((atmo.zenith as N).mul(vec3(0.16, 0.30, 0.22)), (atmo.horizon as N).mul(vec3(0.07, 0.17, 0.15)), shallow); // deep teal, green inshore
       const lit = mix(body, mix(sky, mountain, hit), mirror);
       // Less haze than the slopes above it, or the water turns to milk.
       const mist: N = hazeAmount;
@@ -138,7 +141,7 @@ export function createLandscape(view: View, road: RoadQuery, terrain: TerrainQue
     async init() {
       if (!baked.levels) baked = await loadTerrain(road); // given the placeholder: works, but the roadside will not quite meet the ground
       useBakedMaps(baked.levels);
-      mountains(); fjord(baked.levels[baked.levels.length - 1]); villages();
+      mountains(); fjord(baked.levels[baked.levels.length - 1]); if (track.snow) villages();
     },
     update() {},
   };

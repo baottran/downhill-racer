@@ -1,8 +1,8 @@
 // Terrain heights. The real one is baked by tools/bake-terrain.ts into public/data/terrain.bin; no three.js here, so Node can test it.
 import type { RoadQuery, TerrainQuery } from '../core/types.ts';
 import { clamp, fbm, lerp, smoothstep } from '../core/noise.ts';
+import { track } from '../core/track.ts';
 
-export const TERRAIN_URL = '/data/terrain.bin';
 export const TERRAIN_MAGIC = 0x314e5254; // "TRN1"
 /** Heights are stored as 16-bit steps from this base. */
 export const H_BASE = -100, H_STEP = 1 / 32;
@@ -53,17 +53,17 @@ export function parseTerrain(buf: ArrayBuffer): BakedTerrain {
 
 /** The road is not needed to read the bake, but the bake is only valid for the road it was made with, so check that. */
 export async function loadTerrain(road: RoadQuery): Promise<BakedTerrain> {
-  const res = await fetch(TERRAIN_URL);
+  const res = await fetch(track.terrain);
   if (!res.ok) throw new Error(`Could not load the terrain (${res.status})`);
   const t = parseTerrain(await res.arrayBuffer()), bad = terrainMismatch(road, t);
-  if (bad > 1) console.warn(`Terrain does not fit the road (off by ${bad.toFixed(1)} m). Run: node tools/bake-terrain.ts`);
+  if (bad > 1) console.warn(`Terrain does not fit the road (off by ${bad.toFixed(1)} m). Run: TRACK=${track.id} node tools/bake-terrain.ts`);
   return t;
 }
 
 /** Largest amount the ground rises above the lane, sampled every 50 m. Should be negative. */
 export function terrainMismatch(road: RoadQuery, t: TerrainQuery): number {
   let worst = -Infinity;
-  for (let s = 0; s <= road.length; s += 50) { const p = road.sample(s); worst = Math.max(worst, Math.abs(t.height(p.x, p.z) - p.y) - 0.5); }
+  for (let s = 0; s <= road.length; s += 50) { if (road.span && s > road.span[0] - 5 && s < road.span[1] + 5) continue; const p = road.sample(s); worst = Math.max(worst, Math.abs(t.height(p.x, p.z) - p.y) - 0.5); }
   return worst;
 }
 

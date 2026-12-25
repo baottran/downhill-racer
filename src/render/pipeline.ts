@@ -8,6 +8,7 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { atmo, hazeAmount, hazeColor, setAtmosphere, skyFull } from './sky.ts';
 import { cartoon, comicTone, inked, level, painted, sunAt, sunbeams } from './cartoon.ts';
 import { cover } from '../core/galleries.ts';
+import { track } from '../core/track.ts';
 import { atmosphere } from '../core/atmosphere.ts';
 import { quality, type Settings } from '../core/settings.ts';
 import type { RideState } from '../core/types.ts';
@@ -55,7 +56,9 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
 
   const fx = new Set((opts.fx ?? 'ao,taau,blur,bloom').split(','));
   const scenePass: N = pass(scene, camera);
-  scenePass.setMRT(mrt({ output, normal: packNormalToRGB(normalView), velocity: vec4(velocity as N, 0, 1) }));
+  const buffers: N = mrt({ output, normal: packNormalToRGB(normalView), velocity: vec4(velocity as N, 0, 1) });
+  // See-through light that writes a normal of zero then leaves the surface behind it alone. Only blend modes set here count, not those on a material.
+  buffers.setBlendMode('normal', new THREE.BlendMode(THREE.MaterialBlending)); scenePass.setMRT(buffers);
   settings.watch((v) => scenePass.setResolutionScale(fx.has('taau') ? v.resolution : 1));
   const color = scenePass.getTextureNode('output'), depth = scenePass.getTextureNode('depth'), vel = scenePass.getTextureNode('velocity');
   const shutter = uniform(0.5);
@@ -180,7 +183,7 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
       sun.position.copy(sun.target.position).add(new THREE.Vector3(0.62, 0.42, -0.78).multiplyScalar(38));
       exposure.value = a.exposure; level.value = 1 / a.exposure;
       // A little above the real glow, so the beams fall across the road. Gone when it is behind, off to the side, or under a roof.
-      const at = AIM.set(0.62, 0.30, -0.78).normalize().multiplyScalar(1000).add(camera.position).applyMatrix4(camera.matrixWorldInverse), ahead = at.z < -1;
+      const at = AIM.set(...track.rays).normalize().multiplyScalar(1000).add(camera.position).applyMatrix4(camera.matrixWorldInverse), ahead = at.z < -1;
       at.applyMatrix4(camera.projectionMatrix); const off = Math.max(Math.abs(at.x), Math.abs(at.y));
       sunAt.value.set(at.x * 0.5 + 0.5, 0.5 - at.y * 0.5, ahead ? Math.max(0, 1 - Math.max(0, off - 0.8) / 0.9) * (1 - cover(ride.s)) : 0);
       const pace = Math.min(1, Math.max(0, (ride.speed - 12) / 25));

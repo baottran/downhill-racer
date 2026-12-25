@@ -24,7 +24,7 @@ export interface Edge {
 }
 
 export interface Section {
-  id: 'summit' | 'sweepers' | 'cliff' | 'hairpins' | 'fjord';
+  id: 'summit' | 'sweepers' | 'cliff' | 'hairpins' | 'fjord' | 'redwoods' | 'hawkhill' | 'headlands' | 'switchbacks' | 'bridge';
   name: string;
   start: number;
   end: number;
@@ -52,6 +52,8 @@ export interface RoadQuery {
   readonly length: number;
   readonly sections: readonly Section[];
   readonly corners: readonly Corner[];
+  /** The stretch carried by a bridge, if there is one: no ground, no roadside strip. */
+  readonly span: readonly [number, number] | null;
   sample(s: number, out?: RoadSample): RoadSample;
   /** World position of a point on (or beside) the road plane. */
   toWorld(s: number, d: number, height?: number, out?: Vec3): Vec3;

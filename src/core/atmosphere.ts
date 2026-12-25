@@ -1,5 +1,6 @@
 // Dusk, from last glow at the summit to blue twilight at the fjord. Colours are linear RGB.
 import { lerp } from './noise.ts';
+import { track } from './track.ts';
 
 export type RGB = [number, number, number];
 export interface AtmosphereValues {
@@ -11,10 +12,21 @@ export interface AtmosphereValues {
   lamps: number;                          // 0-1, how lit reflectors, lamps and windows are
 }
 /** Where the last light comes from: down the valley, low, ahead and to the right. */
-export const GLOW_DIR = normal(0.62, 0.05, -0.78);
+export const GLOW_DIR = normal(...track.glow);
 function normal(x: number, y: number, z: number): RGB { const l = Math.hypot(x, y, z); return [x / l, y / l, z / l]; }
 
-const KEYS: [number, AtmosphereValues][] = [
+/** Sunset over the Pacific: gold among the redwoods, orange along the headlands, rose and violet over the city. */
+const BAY: [number, AtmosphereValues][] = [
+  [0, { zenith: [0.15, 0.30, 0.60], horizon: [0.62, 0.60, 0.62], glow: [2.3, 1.05, 0.34], sunColor: [1, 0.68, 0.36], sunIntensity: 3.4,
+    skyLight: [0.62, 0.78, 1], groundLight: [0.46, 0.38, 0.24], ambient: 2.4, hazeDensity: 0.000042, exposure: 1.0, lamps: 0.1 }],
+  [0.35, { zenith: [0.13, 0.26, 0.56], horizon: [0.66, 0.52, 0.50], glow: [2.5, 0.98, 0.27], sunColor: [1, 0.57, 0.27], sunIntensity: 3.2,
+    skyLight: [0.60, 0.70, 1], groundLight: [0.45, 0.33, 0.22], ambient: 1.8, hazeDensity: 0.000045, exposure: 1.0, lamps: 0.25 }],
+  [0.7, { zenith: [0.095, 0.17, 0.42], horizon: [0.54, 0.36, 0.42], glow: [2.2, 0.72, 0.22], sunColor: [1, 0.47, 0.23], sunIntensity: 2.3,
+    skyLight: [0.58, 0.60, 1], groundLight: [0.38, 0.26, 0.26], ambient: 1.6, hazeDensity: 0.000052, exposure: 1.1, lamps: 0.7 }],
+  [1, { zenith: [0.060, 0.10, 0.30], horizon: [0.38, 0.25, 0.36], glow: [1.7, 0.50, 0.23], sunColor: [1, 0.43, 0.28], sunIntensity: 1.4,
+    skyLight: [0.52, 0.54, 1], groundLight: [0.28, 0.20, 0.27], ambient: 1.4, hazeDensity: 0.000060, exposure: 1.25, lamps: 1 }],
+];
+const FJORD: [number, AtmosphereValues][] = [
   [0, { zenith: [0.13, 0.25, 0.52], horizon: [0.50, 0.60, 0.80], glow: [1.45, 0.66, 0.30], sunColor: [1, 0.60, 0.36], sunIntensity: 1.5,
     skyLight: [0.38, 0.58, 1], groundLight: [0.357, 0.462, 0.693], ambient: 2.0, hazeDensity: 0.000085, exposure: 1.0, lamps: 0.25 }],
   [0.4, { zenith: [0.085, 0.18, 0.42], horizon: [0.36, 0.47, 0.70], glow: [1.15, 0.50, 0.27], sunColor: [1, 0.55, 0.38], sunIntensity: 0.75,
@@ -24,6 +36,8 @@ const KEYS: [number, AtmosphereValues][] = [
   [1, { zenith: [0.020, 0.052, 0.165], horizon: [0.090, 0.165, 0.34], glow: [0.34, 0.16, 0.17], sunColor: [0.7, 0.55, 0.65], sunIntensity: 0.12,
     skyLight: [0.24, 0.43, 1], groundLight: [0.105, 0.168, 0.357], ambient: 0.95, hazeDensity: 0.000145, exposure: 1.6, lamps: 1 }],
 ];
+
+const KEYS = track.id === 'bay' ? BAY : FJORD;
 
 /** progress: 0 at the summit, 1 at the finish. */
 export function atmosphere(progress: number): AtmosphereValues {

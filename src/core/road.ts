@@ -1,14 +1,15 @@
 // The road: single source of truth for physics, meshes, terrain and camera.
 import type { Corner, Edge, EdgeType, RoadQuery, RoadSample, Section, Vec3 } from './types.ts';
 import { clamp, lerp, smoothstep } from './noise.ts';
+import { track, type TrackId } from './track.ts';
 
-type Piece = { straight: number } | { turn: number; radius: number }; // turn in degrees, positive right
+type Piece = ({ straight: number } | { turn: number; radius: number }) & { grade?: number; bridge?: boolean }; // turn in degrees, positive right
 const S = (straight: number): Piece => ({ straight });
 const T = (turn: number, radius: number): Piece => ({ turn, radius });
 
 interface SectionDef { id: Section['id']; name: string; kmh: number; grade: number; pieces: Piece[] }
 
-const DESIGN: SectionDef[] = [
+const FJORD: SectionDef[] = [
   { id: 'summit', name: 'Summit', kmh: 85, grade: 0.085, pieces: [
     S(90), T(25, 120), S(60), T(-45, 110), S(50), T(50, 90), S(40), T(-40, 100), S(90), T(20, 150), S(131)] },
   { id: 'sweepers', name: 'Open sweepers', kmh: 105, grade: 0.09, pieces: [
@@ -21,9 +22,29 @@ const DESIGN: SectionDef[] = [
     S(140), T(-35, 200), S(180), T(30, 180), S(160), T(-20, 250), S(120), T(25, 130), S(340)] },
 ];
 
+/** Hawk Hill to San Francisco. Heading 0 is due south, so right is west, towards the ocean and the sunset. */
+const BRIDGE = 1500;
+const BAY: SectionDef[] = [
+  { id: 'redwoods', name: 'Redwoods', kmh: 88, grade: 0.085, pieces: [
+    S(80), T(20, 150), S(60), T(-45, 110), S(70), T(55, 95), S(50), T(-50, 105), S(80), T(40, 120), S(60), T(-55, 110), S(60), T(35, 130), S(100)] },
+  { id: 'hawkhill', name: 'Hawk Hill', kmh: 108, grade: 0.08, pieces: [
+    T(-60, 150), S(150), T(35, 140), S(90), T(-50, 120), S(120), T(40, 150), S(180)] },
+  { id: 'headlands', name: 'Headlands', kmh: 108, grade: 0.085, pieces: [
+    T(-45, 110), S(100), T(40, 95), S(70), T(-50, 90), S(110), T(45, 100), S(80), T(-40, 120), S(90), T(25, 110), S(120), T(-25, 140), S(90)] },
+  { id: 'switchbacks', name: 'Switchbacks', kmh: 88, grade: 0.085, pieces: [
+    S(80), T(165, 26), S(230), T(-165, 26), S(250), T(20, 110), S(60)] },
+  { id: 'bridge', name: 'Golden Gate', kmh: 128, grade: 0.07, pieces: [
+    S(60), T(65, 75), S(90), { straight: BRIDGE, grade: 0.035, bridge: true }, { straight: 40, grade: 0.04 }, { turn: -15, radius: 220, grade: 0.05 }, { straight: 250, grade: 0.05 }] },
+];
+/** end: height of the road at the finish, above the water. from: where the road starts. tight: metres left out of the hairpin section at either end. */
+const DESIGNS: Record<TrackId, { sections: SectionDef[]; end: number; from: [number, number]; hair: Section['id']; tight: [number, number] }> = {
+  fjord: { sections: FJORD, end: 7, from: [0, 0], hair: 'hairpins', tight: [30, 260] },
+  bay: { sections: BAY, end: 24, from: [3200, 200], hair: 'switchbacks', tight: [30, 90] },
+};
+
 export const HALF_WIDTH = 3.6;
-/** Height of the road at the finish, above the fjord. */
-const END_HEIGHT = 7;
+/** From the centre line to the barrier on the bridge: wider than the road, for arriving fast. */
+const BRIDGE_EDGE = 6.4;
 const FLAT_FINISH = 150;
 const RUNOUT = 60;
 const MAX_EXTENT = 36;
@@ -38,18 +59,21 @@ function blur(src: Float64Array, radius: (i: number) => number): Float64Array {
   });
 }
 
-export function createRoad(): RoadQuery {
+export function createRoad(id: TrackId = track.id): RoadQuery {
+  const design = DESIGNS[id];
+  let span: [number, number] | null = null;
   const kappa: number[] = [], grades: number[] = [];
   const sections: Section[] = [];
   let carry = 0;
-  for (const def of DESIGN) {
+  for (const def of design.sections) {
     const start = kappa.length;
     for (const p of def.pieces) {
       const len = 'straight' in p ? p.straight : Math.abs(p.turn) * Math.PI / 180 * p.radius;
       const n = Math.round(len + carry); carry += len - n;
       // Keep the exact angle even though the length is rounded.
       const k = 'straight' in p ? 0 : p.turn * Math.PI / 180 / n;
-      for (let i = 0; i < n; i++) { kappa.push(k); grades.push(def.grade); }
+      if (p.bridge) span = [kappa.length, kappa.length + n];
+      for (let i = 0; i < n; i++) { kappa.push(k); grades.push(p.grade ?? def.grade); }
     }
     sections.push({ id: def.id, name: def.name, start, end: kappa.length, targetSpeed: def.kmh / 3.6 });
   }
@@ -60,18 +84,19 @@ export function createRoad(): RoadQuery {
 
   const rawK = Float64Array.from(kappa);
   // Tight bends get short entries, fast bends long ones.
-  const hair = sections[3];
-  const ease = (i: number) => (i > hair.start + 30 && i < hair.end - 260 ? 5 : 11);
+  const hair = sections.find((q) => q.id === design.hair)!;
+  const ease = (i: number) => (i > hair.start + design.tight[0] && i < hair.end - design.tight[1] ? 5 : 11);
   const K = blur(blur(rawK, ease), ease);
   const G = blur(blur(Float64Array.from(grades), () => 30), () => 30);
 
   const X = new Float64Array(N), Y = new Float64Array(N), Z = new Float64Array(N), HD = new Float64Array(N);
+  [X[0], Z[0]] = design.from;
   for (let i = 1; i < N; i++) {
     HD[i] = HD[i - 1] + (K[i - 1] + K[i]) / 2;
     const h = (HD[i - 1] + HD[i]) / 2, g = (G[i - 1] + G[i]) / 2, flat = 1 / Math.hypot(1, g);
     X[i] = X[i - 1] + Math.sin(h) * flat; Z[i] = Z[i - 1] - Math.cos(h) * flat; Y[i] = Y[i - 1] - g * flat;
   }
-  const lift = END_HEIGHT - Y[N - 1];
+  const lift = design.end - Y[N - 1];
   for (let i = 0; i < N; i++) Y[i] += lift;
   const B = blur(Float64Array.from(K, (k) => clamp(k * 5, -0.07, 0.07)), () => 8);
 
@@ -124,6 +149,16 @@ export function createRoad(): RoadQuery {
   const within = (v: number, a: number, b: number) => v >= a && v < b;
   function edgeType(s: number, side: -1 | 1): EdgeType {
     const sec = sectionAt(s), t = s - sec.start, len = sec.end - sec.start;
+    // The bay: the hillside climbs to the north and falls to the sea in the south.
+    if (sec.id === 'redwoods') return 'verge';
+    if (sec.id === 'hawkhill') return side < 0 ? 'verge' : t < 60 ? 'verge' : within(t, 110, 330) || within(t, 700, 860) ? 'blocks' : 'rail';
+    if (sec.id === 'headlands') return side < 0 ? (within(t, 80, 420) || within(t, 640, 960) ? 'rock' : 'verge') : within(t, 300, 400) || within(t, 800, 920) ? 'blocks' : 'rail';
+    if (sec.id === 'switchbacks') {
+      const bend = corners.find((c) => c.radius < 40 && s > c.start - 12 && s < c.end + 12);
+      if (bend) return side === -bend.dir ? 'rail' : 'verge';
+      return side === (Math.sin(at(HD, s)) > 0 ? -1 : 1) ? 'rail' : 'rock';
+    }
+    if (sec.id === 'bridge') return s < span![1] + 24 && (side > 0 || s > span![0] - 60) ? 'rail' : 'verge';
     if (sec.id === 'summit') return side > 0 && within(t, 560, 700) ? 'blocks' : 'snow';
     if (sec.id === 'sweepers') {
       if (side < 0) return within(t, 420, 760) ? 'rock' : t < 60 ? 'snow' : 'verge';
@@ -149,7 +184,7 @@ export function createRoad(): RoadQuery {
   const types: Record<string, EdgeType[]> = {}, offsets: Record<string, Float64Array> = {};
   for (const side of [-1, 1] as const) {
     types[side] = Array.from({ length: N }, (_, i) => edgeType(i, side));
-    offsets[side] = blur(Float64Array.from(types[side], (t) => OFFSET[t]), () => 6);
+    offsets[side] = blur(Float64Array.from(types[side], (t, i) => (span && i > span[0] - 20 && i < span[1] + 20 ? BRIDGE_EDGE : OFFSET[t])), () => 6);
   }
   const edge = (s: number, side: -1 | 1): Edge => ({ type: types[side][Math.round(clamp(s, 0, length))], offset: at(offsets[side], s) });
 
@@ -213,7 +248,7 @@ export function createRoad(): RoadQuery {
     return { s, d: side < 0 ? -dist : dist, dist };
   }
 
-  return { length, sections, corners, sample, toWorld, edge, sectionAt, extent, shoulderHeight, nearest };
+  return { length, sections, corners, span, sample, toWorld, edge, sectionAt, extent, shoulderHeight, nearest };
 }
 
 export const ROAD_RUNOUT = RUNOUT;

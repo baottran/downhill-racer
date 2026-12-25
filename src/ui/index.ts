@@ -1,12 +1,13 @@
 // Everything written on the screen: riding display, title, pause, settings and results.
 import type { FrameInfo, RoadQuery, System, Vehicle } from '../core/types.ts';
 import { COMFORT, DEFAULTS, QUALITY, quality, type Settings, type SettingsValues } from '../core/settings.ts';
+import { track, TRACKS, type TrackId } from '../core/track.ts';
 import { clock, gap, type Best, type RunResult, type Verdict } from '../core/run-log.ts';
 import type { MenuInput } from '../core/input.ts';
 import './style.css';
 
 export type Screen = 'ride' | 'title' | 'pause' | 'settings' | 'results';
-export interface UiActions { start(): void; resume(): void; restart(): void; title(): void; settings(): void; back(): void; pick(v: Vehicle): void }
+export interface UiActions { start(): void; resume(): void; restart(): void; title(): void; settings(): void; back(): void; pick(v: Vehicle): void; go(t: TrackId): void }
 export interface Ui extends System {
   show(screen: Screen): void;
   results(r: RunResult, v: Verdict | null): void;
@@ -32,13 +33,13 @@ const SLIDERS: [keyof SettingsValues, string, string, number, number][] = [
 const HINTS: [number, number, string][] = [
   [2, 60, 'Hold <kbd>W</kbd> to tuck and pick up speed'], [75, 175, 'Steer with <kbd>A</kbd> <kbd>D</kbd>'],
   [300, 440, 'Hold <kbd>Space</kbd> and steer to drift. Let go to boost'], [820, 960, 'Ride fast and clean to fill the bar under your speed'],
-  [3420, 3570, 'Hairpins: drift early. <kbd>S</kbd> while drifting turns tighter'],
+  [track.hairpins, track.hairpins + 150, 'Hairpins: drift early. <kbd>S</kbd> while drifting turns tighter'],
 ];
 
 const CAR_HINTS: [number, number, string][] = [
   [2, 60, 'Hold <kbd>W</kbd> for throttle'], [75, 175, 'Steer with <kbd>A</kbd> <kbd>D</kbd>'],
   [300, 440, 'Tap <kbd>Space</kbd> and steer into the bend, then stay on <kbd>W</kbd>'], [560, 720, 'Steer away from the bend to straighten up and boost out'],
-  [3420, 3570, 'Hairpins: brake, then throw it sideways early'],
+  [track.hairpins, track.hairpins + 150, 'Hairpins: brake, then throw it sideways early'],
 ];
 
 export function createUi(parent: HTMLElement, road: RoadQuery, settings: Settings, act: UiActions): Ui {
@@ -51,6 +52,7 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
     <div class="speed"><b>0</b> km/h<div class="gauge"><i></i></div></div>
   </div>
   <section class="menu title" hidden><h1>Downhill Racer</h1>
+    <div class="pick" role="group" aria-label="Track">${Object.values(TRACKS).map((t) => `<button data-track="${t.id}" aria-pressed="${t === track}" title="${t.place}">${t.name}</button>`).join('')}</div>
     <div class="pick" role="group" aria-label="Vehicle"><button data-ride="board">Longboard</button><button data-ride="86">86</button></div><p class="best"></p>
     <nav><button data-do="start">Ride</button><button data-do="settings">Settings</button></nav>
     <dl></dl><p class="quiet"></p></section>
@@ -85,7 +87,7 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
   // ---- Menus ----
   el.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button'); if (!b) return;
-    if (b.dataset.ride) act.pick(b.dataset.ride as Vehicle); else if (b.dataset.set) motion(b.dataset.set === 'full' ? DEFAULTS : COMFORT); else act[b.dataset.do as Exclude<keyof UiActions, 'pick'>]();
+    if (b.dataset.track) act.go(b.dataset.track as TrackId); else if (b.dataset.ride) act.pick(b.dataset.ride as Vehicle); else if (b.dataset.set) motion(b.dataset.set === 'full' ? DEFAULTS : COMFORT); else act[b.dataset.do as Exclude<keyof UiActions, 'pick' | 'go'>]();
   });
   const open = () => (screen === 'ride' ? null : el.querySelector<HTMLElement>(`.menu.${screen}`));
   const move = (by: number) => {

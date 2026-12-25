@@ -1,6 +1,6 @@
 // Draws the road from above: node tools/road-map.ts > shots/road.svg
 import { createRoad } from '../src/core/road.ts';
-const road = createRoad(), colors = ['#7ab', '#4a8', '#c74', '#c4a', '#47c'];
+const road = createRoad((process.argv[2] ?? "fjord") as "fjord"), colors = ['#7ab', '#4a8', '#c74', '#c4a', '#47c'];
 const pts = Array.from({ length: Math.floor(road.length / 5) + 1 }, (_, i) => road.sample(i * 5));
 const xs = pts.map((p) => p.x), zs = pts.map((p) => p.z), pad = 80;
 const x0 = Math.min(...xs) - pad, z0 = Math.min(...zs) - pad, w = Math.max(...xs) - x0 + pad, h = Math.max(...zs) - z0 + pad;

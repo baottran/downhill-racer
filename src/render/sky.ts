@@ -1,6 +1,7 @@
 // Shared light and sky values as shader uniforms. Anything that needs to match the sky reads these.
 import * as THREE from 'three/webgpu';
 import { Fn, uniform, vec3, float, mix, smoothstep, positionWorld, cameraPosition, dot, max, pow, exp, mx_fractal_noise_float } from 'three/tsl';
+import { track } from '../core/track.ts';
 import { GLOW_DIR, type AtmosphereValues } from '../core/atmosphere.ts';
 
 type N = any; // TSL nodes: the published types are too loose to help here
@@ -38,7 +39,10 @@ export const skyFull: N = Fn(([dir]: [N]) => {
   const cover = smoothstep(-0.05, 0.55, n).mul(band).mul(0.75);
   const toward = max(dot(dir.xz.normalize(), atmo.glowDir.xz.normalize()), 0);
   const lit = mix((atmo.horizon as N).mul(1.05), (atmo.glow as N).mul(0.75).add((atmo.horizon as N).mul(0.6)), pow(toward, 2).mul(exp(up.mul(-3))));
-  return mix(base, lit, cover);
+  if (track.snow) return mix(base, lit, cover);
+  // The sun itself, half melted into the haze, and the sea running on to the horizon beyond the water mesh.
+  const near: N = dir.normalize().dot(atmo.glowDir as N), sun = smoothstep(0.99962, 0.99978, near).mul(9).add(smoothstep(0.985, 1, near).pow(3).mul(0.9));
+  return mix(mix(base, lit, cover).add((atmo.glow as N).mul(sun)), base.mul(0.80), smoothstep(0.0015, -0.0015, dir.y));
 });
 
 /** Haze colour matches the sky behind it, so ridges fade into the horizon. */
