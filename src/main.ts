@@ -32,7 +32,7 @@ import { createUi, type Screen } from './ui/index.ts';
 //   &ghost=1 race the recorded run, &lead=1 seconds ahead  &rate=6 fast-forward  &clock=6 seconds already gone by  &keep=1 save the result anyway
 //   &track=fjord|bay|pass picks the track without saving it
 //   &drive=86|board picks the vehicle without saving it
-//   &look=real|cartoon picks the drawing style without saving it
+//   &look=real|cartoon|manga picks the drawing style without saving it
 //   &screen=title|pause|settings|results opens that screen (any of these options skips the title otherwise)
 //   &shot=90 step exactly 90 frames, then hold still for a screenshot  &hud=0  &gl=1 WebGL2  &fx=ao,taau,blur,bloom
 const q = new URLSearchParams(location.search), num = (k: string, d: number) => (q.has(k) ? Number(q.get(k)) : d);
@@ -43,7 +43,7 @@ const DEMO = track.demo;
 
 async function start() {
   const app = document.getElementById('app')!, road = createRoad(), settings = new Settings(), input = new Input(), queue = new EventQueue();
-  if (q.has('look')) settings.values.cartoon = +(q.get('look') === 'cartoon'); // for this visit only
+  if (q.has('look')) settings.values.cartoon = Math.max(0, ['real', 'cartoon', 'manga'].indexOf(q.get('look')!)); // for this visit only
   const view = await createView(app, settings, { webgl: q.get('gl') === '1', fx: q.get('fx') ?? undefined });
   const [terrain] = await Promise.all([loadTerrain(road), loadSurfaces()]), log = new RunLog();
   // Each vehicle has its own physics, scripted driver, records and ghost.

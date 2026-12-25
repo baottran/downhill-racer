@@ -1,6 +1,7 @@
 // How the 86 is painted: gloss that mirrors the sky, windows you can see into, ribbed lamps. In the cartoon look, the same with drawn edges.
 import * as THREE from 'three/webgpu';
 import { attribute, cameraPosition, float, Fn, If, mix, modelWorldMatrixInverse, mx_noise_float, normalWorld, output, positionGeometry, positionWorld, smoothstep, vec3, vec4 } from 'three/tsl';
+import { drips, manga } from '../render/manga.ts';
 import { asPicked, cartoon, celFlat } from '../render/cartoon.ts';
 import { keepSharp } from '../render/pipeline.ts';
 import { atmo, skyBase } from '../render/sky.ts';
@@ -46,5 +47,7 @@ export function carPaint(): THREE.MeshStandardNodeMaterial {
   const glint = smoothstep(0.30, 0.31, slant).mul(smoothstep(0.46, 0.45, slant)).add(smoothstep(0.50, 0.51, slant).mul(smoothstep(0.55, 0.54, slant))), light: N = paint.dot(vec3(0.33, 0.33, 0.33));
   const body: N = asPicked(flat.mul(mix(vec3(1), mix(vec3(0.86, 0.82, 0.93), vec3(1), smoothstep(-0.012, 0.012, above)), gloss.mul(light.clamp())))).add(drawn.mul(gloss).mul(edge.mul(0.5).add(mix(float(0.13), float(0.015), smoothstep(0.05, 0.4, light)))));
   const pane: N = inside.mul(0.95).add(vec3(0.010, 0.012, 0.026)).add(drawn.mul(edge.mul(0.6).add(0.07))).add((atmo.horizon as N).mul(glint).mul(0.10));
-  m.outputNode = mix(output as N, (vec4 as N)(mix(body, pane, glass), 1), cartoon) as N; m.mrtNode = keepSharp; return m;
+  // Manga: a white car with ink run down its sides, and windows all but black.
+  const inkRun: N = drips(g).mul(lens.oneMinus()).mul(0.9), plain: N = mix(body.mul(inkRun.oneMinus()), pane.mul(mix(float(1), float(0.45), manga)).add((manga as N).mul(glint).mul(0.45)), glass);
+  m.outputNode = mix(output as N, (vec4 as N)(plain, 1), cartoon) as N; m.mrtNode = keepSharp; return m;
 }

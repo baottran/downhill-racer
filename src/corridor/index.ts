@@ -1,12 +1,13 @@
 // Everything within reach of the road: asphalt, paint, rails, posts, rock, snowbanks.
 import * as THREE from 'three/webgpu';
-import { attribute, float, cameraViewMatrix, normalWorldGeometry, vec4, positionWorld, cameraPosition, texture, vec2, vec3, mix, smoothstep, fract, max, normalWorld, normalize, reflect as reflectNode, mx_noise_float, fwidth, step } from 'three/tsl';
+import { attribute, float, cameraViewMatrix, normalWorldGeometry, vec4, positionWorld, cameraPosition, texture, vec2, vec3, mix, smoothstep, fract, max, normalWorld, normalize, reflect as reflectNode, mx_noise_float, fwidth, step, mrt, velocity } from 'three/tsl';
 import type { EdgeType, RoadQuery, System, TerrainQuery } from '../core/types.ts';
 import type { View } from '../render/pipeline.ts';
 import { quality, type Settings } from '../core/settings.ts';
 import { atmo, skyBase, worldPos } from '../render/sky.ts';
 import { glowSide, groundSurface, mountainShadow, skyVisibility } from '../landscape/ground.ts';
 import { contactShade, headlight, setContact } from './contact.ts';
+import { manga, roadStrokes } from '../render/manga.ts';
 import { cartoon } from '../render/cartoon.ts';
 import { scan, scanAll } from '../render/surfaces.ts';
 import { buildProps, loadProps } from './props.ts';
@@ -100,6 +101,10 @@ export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuer
       // Lamplight: a gentle ripple in the galleries (hard pools would flash about three times a second), pools under the street lamps.
       roofed.mul(pool(LAMP_EVERY, 5).mul(0.35).add(0.65)).mul(3.0).add(street.mul(pool(STREET_EVERY, 4.6)).mul(smoothstep(6.5, 0, d.add(2).abs())).mul(3.4))
       .add(lantern.mul(pool(STREET_EVERY / 2, 3.0)).mul(smoothstep(0.6, 4.2, d.abs()).mul(0.75).add(0.25)).mul(3.6))))).add(surface.mul(headlight));
+    // Manga: pale asphalt with brush strokes running along it. The fourth velocity value tells the print which part is road.
+    const plain: N = m.colorNode, lit2: N = m.emissiveNode, strokes: N = roadStrokes(d, s.add(chunk.mul(CHUNK))), white: N = paint.mul((manga as N));
+    m.colorNode = mix(plain, plain.mul(1.5), manga).mul(strokes.oneMinus()); m.emissiveNode = mix(lit2, lit2.add(vec3(track.night ? 0.075 : 0.10)).add(white.mul(0.5)).mul(strokes.mul(white.oneMinus()).oneMinus()), manga);
+    m.mrtNode = mrt({ velocity: vec4(velocity as N, 0, mix(float(1), float(0.75), manga)) }) as N;
     return m;
   }
 

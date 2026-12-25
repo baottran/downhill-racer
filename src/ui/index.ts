@@ -83,12 +83,13 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
     input.addEventListener('input', () => { const n = Number(input.value); settings.set(key === 'quality' ? { quality: n, resolution: QUALITY[n].resolution } : { [key]: n }); });
     row.append(name, input, out); $('.sliders').appendChild(row); sliders.set(key, input);
   }
-  const drawn = document.createElement('label'), drawnBox = document.createElement('input'); drawn.className = 'tick'; drawnBox.type = 'checkbox'; drawn.append('Cartoon look', drawnBox); $('.sliders').append(drawn);
-  drawnBox.addEventListener('change', () => settings.set({ cartoon: +drawnBox.checked }));
+  const styles = document.createElement('div'); styles.className = 'pick styles'; styles.setAttribute('role', 'group'); styles.setAttribute('aria-label', 'Drawing style');
+  styles.innerHTML = ['Realistic', 'Cartoon', 'Manga'].map((n, i) => `<button data-style="${i}">${n}</button>`).join('');
+  { const h = document.createElement('h3'); h.textContent = 'Drawing style'; $('.sliders').append(h, styles); }
   const race = document.createElement('label'), tick = document.createElement('input'); race.className = 'tick'; tick.type = 'checkbox'; race.append('Race the ghost of your best run', tick);
   { const h = document.createElement('h3'); h.textContent = 'Racing'; $('.sliders').append(h, race); }
   tick.addEventListener('change', () => settings.set({ ghost: +tick.checked }));
-  const unwatch = settings.watch((v) => { tick.checked = v.ghost > 0; drawnBox.checked = v.cartoon > 0; for (const [k, i] of sliders) { i.value = String(v[k]); (i.nextElementSibling as HTMLOutputElement).value = k === 'quality' ? quality(v).name : `${Math.round(v[k] * 100)}%`; } });
+  const unwatch = settings.watch((v) => { tick.checked = v.ghost > 0; for (const b of styles.querySelectorAll('button')) b.setAttribute('aria-pressed', String(+b.dataset.style! === v.cartoon)); el.classList.toggle('manga', v.cartoon > 1); for (const [k, i] of sliders) { i.value = String(v[k]); (i.nextElementSibling as HTMLOutputElement).value = k === 'quality' ? quality(v).name : `${Math.round(v[k] * 100)}%`; } });
   const MOTION = ['blur', 'shake', 'roll', 'fov'] as const, motion = (v: Partial<SettingsValues>) => settings.set(Object.fromEntries(MOTION.map((k) => [k, v[k] ?? DEFAULTS[k]])));
 
   // ---- Best times ----
@@ -106,7 +107,7 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
   // ---- Menus ----
   el.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button'); if (!b) return;
-    if (b.dataset.scores) scores(b.dataset.scores as TrackId); else if (b.dataset.track) act.go(b.dataset.track as TrackId); else if (b.dataset.ride) act.pick(b.dataset.ride as Vehicle); else if (b.dataset.set) motion(b.dataset.set === 'full' ? DEFAULTS : COMFORT); else act[b.dataset.do as Exclude<keyof UiActions, 'pick' | 'go' | 'board'>]();
+    if (b.dataset.style) settings.set({ cartoon: +b.dataset.style }); else if (b.dataset.scores) scores(b.dataset.scores as TrackId); else if (b.dataset.track) act.go(b.dataset.track as TrackId); else if (b.dataset.ride) act.pick(b.dataset.ride as Vehicle); else if (b.dataset.set) motion(b.dataset.set === 'full' ? DEFAULTS : COMFORT); else act[b.dataset.do as Exclude<keyof UiActions, 'pick' | 'go' | 'board'>]();
   });
   const open = () => (screen === 'ride' ? null : el.querySelector<HTMLElement>(`.menu.${screen}`));
   const move = (by: number) => {
@@ -125,6 +126,15 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
     const p = document.createElement('div'); p.className = `pop ${kind}`; p.textContent = text; pops.prepend(p);
     while (pops.children.length > 3) pops.lastElementChild!.remove();
     p.addEventListener('animationend', () => p.remove());
+  }
+  // Manga: sounds drawn as big ragged letters, tilted, near the edge of the picture. Placed in turn, so two never land on each other.
+  let shouts = 0, shoutAt = -9;
+  function shout(text: string, now: number, wait = 0.9): void {
+    if (settings.values.cartoon < 2 || now - shoutAt < wait) return; shoutAt = now;
+    const p = document.createElement('div'), k = shouts++ % 4; p.className = 'shout'; p.setAttribute('aria-hidden', 'true');
+    p.innerHTML = [...text].map((c, i) => `<i style="font-size:${(1 + i * 0.16).toFixed(2)}em;transform:rotate(${[-7, 5, -3, 8][(i + k) % 4]}deg) translateY(${[0, -9, 5, -4][(i + k) % 4]}%)">${c}</i>`).join('');
+    Object.assign(p.style, [{ left: '5%', top: '20%', rotate: '-11deg' }, { right: '5%', top: '24%', rotate: '9deg' }, { left: '6%', bottom: '24%', rotate: '7deg' }, { right: '6%', bottom: '28%', rotate: '-9deg' }][k]);
+    hud.append(p); while (hud.querySelectorAll('.shout').length > 2) hud.querySelector('.shout')!.remove(); p.addEventListener('animationend', (e) => { if (e.target === p) p.remove(); });
   }
   const plus = (n?: number) => (n ? ` +${Math.round(n)}` : '');
 
@@ -172,6 +182,9 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
       if (p !== wasPoints) points.textContent = wasPoints = p;
       times.textContent = `×${ride.multiplier.toFixed(1)}`; times.style.opacity = String(0.45 + 0.55 * (ride.multiplier - 1) / 4);
       section.textContent = road.sections[ride.section]?.name ?? '';
+      for (const e of events) { // the usual comic words: a screech, a roar, a bang, a rush of air
+        if (e.type === 'slideStart' && ride.speed > 12) shout('ギャアア', now); else if (e.type === 'boost') shout(e.phase === 3 ? 'ゴオオオ' : 'ドン', now); else if (e.type === 'impact') shout('ガッ', now); else if (e.type === 'crash') shout('ドガッ', now, 0); else if (e.type === 'nearMiss') shout('ヒュッ', now);
+      }
       for (const e of events) switch (e.type) {
         case 'slideEnd': if (e.quality > 0.1) pop(`${e.quality > 0.85 ? 'Perfect drift' : e.quality > 0.55 ? 'Great drift' : 'Drift'}${plus(e.points)}`); break;
         case 'nearMiss': pop(`Near miss${plus(e.points)}`); break;

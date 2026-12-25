@@ -3,7 +3,7 @@ export interface SettingsValues {
   master: number; effects: number; music: number;         // 0-1
   resolution: number;                                     // scene scale, 0.5-1
   quality: number;                                        // 0 low, 1 medium, 2 high
-  cartoon: number;                                        // 1 = drawn look, 0 = realistic
+  cartoon: number;                                        // 0 realistic, 1 cartoon, 2 manga
   ghost: number;                                          // 1 = race your best run
   vehicle: number;                                        // 0 longboard, 1 the 86
   track: number;                                          // place in TRACK_IDS: 0 fjord, 1 Golden Gate, 2 Tokyo Pass. Read by track.ts while the page loads

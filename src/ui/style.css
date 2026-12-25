@@ -43,3 +43,9 @@ kbd{font:600 .82em ui-sans-serif,system-ui,sans-serif;display:inline-block;paddi
 .scores th,.scores td{padding:7px 28px 7px 0;vertical-align:baseline;font-weight:400;border-bottom:1px solid #fff2}.scores thead th{font-size:14px;opacity:.75}
 .scores td b{display:block;font-size:20px;font-weight:600;line-height:1.2}.scores td small{font-size:13px;opacity:.75;white-space:nowrap}.scores td.ahead b{color:#ffc369}.scores .full th{font-weight:650}.scores .full b{font-size:28px}
 .scores .none{opacity:.5;font-size:14px}.scores small.fresh{color:#8ef0b4;opacity:1}
+.styles{justify-self:start}
+.shout{font-family:"Hiragino Sans","Yu Gothic","Noto Sans JP",sans-serif;font-weight:900;font-size:clamp(44px,8.5vw,130px);line-height:1;white-space:nowrap;color:#f4f2ed;-webkit-text-stroke:.13em #050406;paint-order:stroke fill;text-shadow:.05em .06em 0 #050406;animation:shout .95s steps(12) forwards}
+.shout i{display:inline-block;font-style:normal;margin-right:-.06em}
+@keyframes shout{0%{opacity:0;scale:1.7}12%{opacity:1;scale:1}24%{scale:1.06}80%{opacity:1;scale:1.1}100%{opacity:0;scale:1.16}}
+.manga .hud,.manga .menu{text-shadow:0 0 3px #000,0 0 3px #000,0 1px 10px #000}.manga .pop,.manga .hint{-webkit-text-stroke:.24em #050406;paint-order:stroke fill;color:#fff}.manga .speed b{color:#fff!important;-webkit-text-stroke:.12em #050406;paint-order:stroke fill}
+@media (prefers-reduced-motion:reduce){.shout{animation-name:fade}}

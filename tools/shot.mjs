@@ -17,10 +17,11 @@ try {
   for (let i = 0; i < args.length; i += 2) {
     const page = await browser.newPage({ viewport: { width: W, height: H } }), logs = [], t = Date.now();
     page.on('console', (m) => ['error', 'warning'].includes(m.type()) && logs.push(m.text().slice(0, 400)));
-    page.on('pageerror', (e) => logs.push('PAGE ERROR ' + String(e.stack ?? e).slice(0, 700)));
+    let fail; const broken = new Promise((r) => { fail = r; });
+    page.on('pageerror', () => setTimeout(() => fail(null), 300)); page.on('pageerror', (e) => logs.push('PAGE ERROR ' + String(e.stack ?? e).slice(0, 700)));
     const path = args[i + 1].startsWith('/') ? args[i + 1] : `/?${args[i + 1]}`;
     await page.goto(`http://localhost:${port}${path}`);
-    const ok = await page.waitForFunction(() => window.__ready, null, { timeout: 30000 }).catch(() => null);
+    const ok = await Promise.race([page.waitForFunction(() => window.__ready, null, { timeout: 30000 }).catch(() => null), broken]); // a page that fails to start ends the wait at once
     const info = await page.evaluate(() => window.__info ?? {});
     if (!ok || info.backend !== 'webgpu') { bad++; console.log(`FAIL ${args[i]}: ready ${!!ok}, backend ${info.backend}`); }
     else console.log(`ok ${args[i]} ${Date.now() - t} ms`);

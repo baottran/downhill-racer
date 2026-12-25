@@ -3,6 +3,7 @@ import * as THREE from 'three/webgpu';
 import { attribute, cameraPosition, instancedDynamicBufferAttribute, mix, mrt, mx_noise_float, positionWorld, smoothstep, time, uv, vec3, vec4 } from 'three/tsl';
 import type { FrameInfo, RideState } from '../core/types.ts';
 import { clamp, rng } from '../core/noise.ts';
+import { manga } from '../render/manga.ts';
 import { atmo, worldPos } from '../render/sky.ts';
 import { CAR_SIZE } from './body.ts';
 
@@ -22,8 +23,8 @@ export function createTyres(parent: THREE.Object3D) {
   const sm = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false }), a: N = instancedDynamicBufferAttribute(spot as N, 'vec4'), b: N = instancedDynamicBufferAttribute(look as N, 'vec2');
   sm.positionNode = a.xyz; sm.scaleNode = a.w;
   const u: N = (uv() as N).sub(0.5).mul(2), swirl = mx_noise_float(vec3(u.mul(1.35), b.y.add((time as N).mul(0.35)))).mul(0.7).add(mx_noise_float(vec3(u.mul(3.4), b.y.mul(2))).mul(0.3)), eye = (positionWorld as N).sub(cameraPosition).length();
-  sm.colorNode = mix((atmo.zenith as N).mul(0.40).add((atmo.horizon as N).mul(0.50)), (atmo.horizon as N).mul(1.05).add((atmo.zenith as N).mul(0.15)).add((atmo.glow as N).mul(0.14)), smoothstep(-0.7, 0.7, u.y.add(swirl)));
-  sm.opacityNode = smoothstep(1, 0.1, u.length().sub(swirl.mul(0.6))).mul(smoothstep(1, 0.75, u.length())).mul(b.x).mul(smoothstep(1.3, 3.8, eye)); // thins out before it reaches the lens
+  sm.colorNode = mix((atmo.zenith as N).mul(0.40).add((atmo.horizon as N).mul(0.50)), (atmo.horizon as N).mul(1.05).add((atmo.zenith as N).mul(0.15)).add((atmo.glow as N).mul(0.14)), smoothstep(-0.7, 0.7, u.y.add(swirl))).add((manga as N).mul(smoothstep(-0.55, 0.0, u.y.add(swirl))).mul(1.1)); // in manga, white clouds
+  sm.opacityNode = smoothstep(1, 0.1, u.length().sub(swirl.mul(0.6))).mul(smoothstep(1, 0.75, u.length())).mul(mix(b.x, b.x.mul(2.6).clamp(), manga)).mul(smoothstep(1.3, 3.8, eye)); // thins out before it reaches the lens
   sm.mrtNode = mrt({ normal: vec4(0), velocity: vec4(0, 0, 0, sm.opacityNode as N) }) as N; // dense smoke also hides the ink lines of what it covers
   const smoke = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), sm, PUFFS), I = new THREE.Matrix4(); for (let i = 0; i < PUFFS; i++) smoke.setMatrixAt(i, I);
   smoke.count = 0; smoke.frustumCulled = false; smoke.renderOrder = 4; smoke.name = 'tyre smoke'; parent.add(smoke);
