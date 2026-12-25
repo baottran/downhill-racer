@@ -20,6 +20,8 @@ export interface Ui extends System {
   menu(m: MenuInput): void;
 }
 
+/** Metres per second to miles per hour. */
+const MPH = 2.23694;
 const KEYS = [['W', 'Tuck, go faster'], ['A D', 'Steer'], ['Space', 'Hold and steer to drift, let go to boost'], ['S', 'Brake, or tighten a drift'], ['Esc', 'Pause'], ['R', 'Restart']];
 const PAD = 'Controller: right trigger tucks, left trigger brakes, A drifts.';
 const CAR_KEYS = [['W', 'Throttle, and keeps a drift going'], ['A D', 'Steer. In a drift: in for more angle, away to straighten'], ['Space', 'Handbrake: tap and steer to start a drift'], ['S', 'Brake. Tap it while turning in to kick the tail out'], ['Esc', 'Pause'], ['R', 'Restart']];
@@ -49,7 +51,7 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
     <div class="left"><div class="time">0:00.00</div><div class="section"></div><div class="split"></div><div class="rival"></div></div>
     <div class="points"><b>0</b><span>×1.0</span></div>
     <div class="pops" aria-live="polite"></div><div class="hint"></div>
-    <div class="speed"><b>0</b> km/h<div class="gauge"><i></i></div></div>
+    <div class="speed"><b>0</b> mph<div class="gauge"><i></i></div></div>
   </div>
   <section class="menu title" hidden><h1>Downhill Racer</h1>
     <div class="pick" role="group" aria-label="Track">${Object.values(TRACKS).map((t) => `<button data-track="${t.id}" aria-pressed="${t === track}" title="${t.place}">${t.name}</button>`).join('')}</div>
@@ -132,7 +134,7 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
       $('.sheet').innerHTML = `
         <div class="big"><div><small>Time</small><b>${clock(r.time)}</b><em>${v?.newTime ? (from ? `New best, ${gap(r.time - from.time)}` : 'First time on the board') : from ? `Best ${clock(from.time)}` : ''}</em></div>
         <div><small>Score</small><b>${Math.round(r.score).toLocaleString('en')}</b><em>${v?.newScore ? (from ? 'New best' : '') : from ? `Best ${Math.round(from.score).toLocaleString('en')}` : ''}</em></div></div>
-        <div class="cols"><dl>${line('Top speed', `${Math.round(r.top * 3.6)} km/h`)}${line('Full momentum', `${r.rush.toFixed(0)} s`)}${line('Clean drifts', String(r.drifts))}${line('Longest drift', `${r.longest.toFixed(1)} s`)}${line('Near misses', String(r.nearMisses))}${line('Crashes', String(r.crashes))}</dl>
+        <div class="cols"><dl>${line('Top speed', `${Math.round(r.top * MPH)} mph`)}${line('Full momentum', `${r.rush.toFixed(0)} s`)}${line('Clean drifts', String(r.drifts))}${line('Longest drift', `${r.longest.toFixed(1)} s`)}${line('Near misses', String(r.nearMisses))}${line('Crashes', String(r.crashes))}</dl>
         <dl>${r.splits.map((t, i) => { const was = from?.splits[i], d = was === undefined ? null : t - was; return line(names[i] ?? '', `${clock(t)}${d === null ? '' : ` <i class="${d <= 0 ? 'up' : 'down'}">${gap(d)}</i>`}`); }).join('')}</dl></div>`;
     },
     menu(m) {
@@ -144,7 +146,7 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
     update({ ride, events, paused, time: now }: FrameInfo) {
       if (screen === 'title' || paused) return;
       const { boost: b, rush: r } = ride, tone = (white: number, amber: number, ice: number) => Math.round((white + (amber - white) * b) * (1 - r) + ice * r);
-      speed.textContent = String(Math.round(ride.speed * 3.6));
+      speed.textContent = String(Math.round(ride.speed * MPH));
       speed.style.transform = `scale(${(1 + 0.22 * b + 0.2 * r).toFixed(3)})`; speed.style.color = `rgb(${tone(255, 255, 130)},${tone(255, 195, 222)},${tone(255, 105, 255)})`;
       gauge.style.transform = `scaleX(${ride.momentum.toFixed(3)})`; gauge.style.background = r > 0.5 ? '#82deff' : '#fff';
       const t = clock(ride.time), p = Math.floor(ride.score).toLocaleString('en');
