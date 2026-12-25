@@ -61,7 +61,7 @@ async function start() {
   let rival: Ghost | null = null;
   settings.watch((v) => ghost.show(v.ghost > 0));
   // The camera goes first: it also keeps the world centred on the rider.
-  const systems: System[] = [createCamera(view, road, settings), createLandscape(view, road, terrain), createCorridor(view, road, terrain, settings), ...(track.id === 'bay' ? [(await import('./bay/index.ts')).createBay(view, road, terrain)] : []), rider, car, ghost, createSpindrift(view, settings), createTrails(view), createAudio(settings, road), ui];
+  const systems: System[] = [createCamera(view, road, settings), createLandscape(view, road, terrain), createCorridor(view, road, terrain, settings), ...(track.id === 'bay' ? [(await import('./bay/index.ts')).createBay(view, road, terrain, settings)] : []), rider, car, ghost, createSpindrift(view, settings), createTrails(view), createAudio(settings, road), ui];
   for (const s of systems) await s.init?.();
   /** Swaps what is on the road. */
   function board(v: Vehicle) { vehicle = v; ({ sim, pilot, records } = garage[v]); rider.show(v === 'board'); car.show(v === '86'); ui.vehicle(v); ui.best(records.best, !!records.ghost); }

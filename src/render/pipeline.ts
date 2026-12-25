@@ -5,7 +5,7 @@ import { textureSize, pass, mrt, output, normalView, velocity, vec2, vec3, vec4,
 import { taau } from 'three/addons/tsl/display/TAAUNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
-import { atmo, hazeAmount, hazeColor, setAtmosphere, skyFull } from './sky.ts';
+import { airAmount, airColor, atmo, setAtmosphere, skyFull } from './sky.ts';
 import { cartoon, comicTone, inked, level, painted, sunAt, sunbeams } from './cartoon.ts';
 import { cover } from '../core/galleries.ts';
 import { track } from '../core/track.ts';
@@ -45,7 +45,7 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
   scene.add(world);
   const camera = new THREE.PerspectiveCamera(43, 16 / 9, 0.1, 14000);
   (scene as N).backgroundNode = skyFull((normalWorldGeometry as N).normalize());
-  (scene as N).fogNode = fog(hazeColor, hazeAmount);
+  (scene as N).fogNode = fog(airColor, airAmount);
 
   const hemi = new THREE.HemisphereLight(); scene.add(hemi);
   const sun = new THREE.DirectionalLight(); sun.castShadow = true;
@@ -57,8 +57,8 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
   const fx = new Set((opts.fx ?? 'ao,taau,blur,bloom').split(','));
   const scenePass: N = pass(scene, camera);
   const buffers: N = mrt({ output, normal: packNormalToRGB(normalView), velocity: vec4(velocity as N, 0, 1) });
-  // See-through light that writes a normal of zero then leaves the surface behind it alone. Only blend modes set here count, not those on a material.
-  buffers.setBlendMode('normal', new THREE.BlendMode(THREE.MaterialBlending)); scenePass.setMRT(buffers);
+  // See-through light that writes a normal of zero then leaves the surface behind it alone; the same goes for motion. Only blend modes set here count, not those on a material.
+  for (const k of ['normal', 'velocity']) buffers.setBlendMode(k, new THREE.BlendMode(THREE.MaterialBlending)); scenePass.setMRT(buffers);
   settings.watch((v) => scenePass.setResolutionScale(fx.has('taau') ? v.resolution : 1));
   const color = scenePass.getTextureNode('output'), depth = scenePass.getTextureNode('depth'), vel = scenePass.getTextureNode('velocity');
   const shutter = uniform(0.5);

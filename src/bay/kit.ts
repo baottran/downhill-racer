@@ -8,19 +8,24 @@ export type P3 = [number, number, number];
 /** For leaves, wires and other fine things: moves and blurs like the ground, but gets no ink outline. */
 export const noInk: N = mrt({ velocity: vec4(velocity as N, 0, 0) });
 
-/** For see-through light: adds colour and leaves the normals behind it alone. It stands still in the world, so its motion is right as it is. */
-export const lightOnly: N = mrt({ normal: vec4(0) });
+/** For grass: no ink even from the outline of what stands behind it. */
+export const noInkAtAll: N = mrt({ velocity: vec4(velocity as N, 0, 0.5) });
+
+/** For see-through light: adds colour and leaves the normals and motion behind it alone. */
+export const lightOnly: N = mrt({ normal: vec4(0), velocity: vec4(0) });
 
 /** Many copies of one shape, split into squares of ground so what is out of sight costs nothing. */
-export function scatter(view: View, geo: THREE.BufferGeometry, mat: THREE.Material, list: THREE.Matrix4[], cell: number, tints?: THREE.Color[]): void {
+export function scatter(view: View, geo: THREE.BufferGeometry, mat: THREE.Material, list: THREE.Matrix4[], cell: number, tints?: THREE.Color[]): THREE.Object3D[] {
+  const out: THREE.Object3D[] = [];
   const lots = new Map<string, number[]>();
   list.forEach((m, i) => { const k = `${Math.floor(m.elements[12] / cell)},${Math.floor(m.elements[14] / cell)}`; const l = lots.get(k); if (l) l.push(i); else lots.set(k, [i]); });
   const local = new THREE.Matrix4();
   for (const ix of lots.values()) {
     const c = new THREE.Vector3().setFromMatrixPosition(list[ix[0]]), im = new THREE.InstancedMesh(geo, mat, ix.length);
     ix.forEach((i, j) => { local.copy(list[i]); local.elements[12] -= c.x; local.elements[13] -= c.y; local.elements[14] -= c.z; im.setMatrixAt(j, local); if (tints) im.setColorAt(j, tints[i]); });
-    im.position.copy(c); im.receiveShadow = true; im.computeBoundingSphere(); view.world.add(im);
+    im.position.copy(c); im.receiveShadow = true; im.computeBoundingSphere(); view.world.add(im); out.push(im);
   }
+  return out;
 }
 
 /** Collects straight bars between points, drawn together as stretched boxes. */

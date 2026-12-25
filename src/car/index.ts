@@ -5,6 +5,7 @@ import { clamp, lerp } from '../core/noise.ts';
 import type { View } from '../render/pipeline.ts';
 import { paintedMaterial } from '../rider/figure.ts';
 import { CAR_SIZE, createCarModel } from './body.ts';
+import { createTyres } from './tyres.ts';
 
 /** Follows a ride state with a car model. Also used by the ghost. */
 export function createCarMotion(model: ReturnType<typeof createCarModel>) {
@@ -26,12 +27,12 @@ export function createCarMotion(model: ReturnType<typeof createCarModel>) {
 }
 
 export function createCar(view: Pick<View, 'world'>): System & { readonly root: THREE.Group; show(on: boolean): void } {
-  const material = paintedMaterial(0.05), model = createCarModel(material), motion = createCarMotion(model); model.root.name = 'car'; view.world.add(model.root);
+  const material = paintedMaterial(0.05), model = createCarModel(material), motion = createCarMotion(model), tyres = createTyres(view.world); model.root.name = 'car'; view.world.add(model.root);
   return {
     root: model.root,
-    show(on) { model.root.visible = on; },
-    update({ ride, dt, paused }: FrameInfo) { if (model.root.visible) motion.update(ride, paused ? 0 : dt); },
-    reset() { motion.reset(); },
-    dispose() { model.root.removeFromParent(); model.dispose(); material.dispose(); },
+    show(on) { model.root.visible = on; tyres.marks.visible = on; tyres.reset(true); tyres.smoke.visible = false; },
+    update({ ride, dt, paused }: FrameInfo) { if (model.root.visible) { motion.update(ride, paused ? 0 : dt); tyres.update(ride, paused ? 0 : dt); } },
+    reset(reason) { motion.reset(); tyres.reset(reason !== 'respawn'); },
+    dispose() { tyres.dispose(); model.root.removeFromParent(); model.dispose(); material.dispose(); },
   };
 }

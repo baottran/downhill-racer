@@ -166,7 +166,8 @@ A second vehicle, picked in the start menu (`vehicle` in settings, `&drive=86` f
 - **Physics:** `src/ride/car.ts` writes the same `RideState` as the board: `tuck` is the throttle, `slideAngle` the drift angle, `multiplier` the combo.
   Balanced drifting: a tap of the handbrake (or brake while turning in) starts it, throttle keeps it, steering sets the angle. It never spins.
 - **Model:** `src/car/body.ts`, built in code from the user's pictures. Turn `LETTERING` off before the game goes online: the badges and door text are not ours.
-- **Still to do:** tyre smoke, skid marks, sparks, engine and tyre sound (it uses the board's sounds for now), headlight glow on the road.
+- Tyre smoke and skid marks: `src/car/tyres.ts`, on both tracks, driven by how hard the tyres slide (`scrub`).
+- **Still to do:** sparks, engine and tyre sound (it uses the board's sounds for now), headlight glow on the road.
 
 ## Build phases and subagents
 
@@ -247,7 +248,8 @@ Hawk Hill to San Francisco at sunset, 6.2 km: Redwoods, Hawk Hill, Headlands, Sw
 - `src/core/track.ts` says what differs between tracks. One page holds one track; picking another in the menu saves the choice and loads the page again. `?track=bay` picks it without saving.
 - Heading 0 is south, west is +x, so the sun sets over the Pacific on the right and the city lies ahead. Distances are squeezed, directions are true.
 - Land: `tools/shape-bay.ts`, baked with `TRACK=bay node tools/bake-terrain.ts` into `public/data/bay.bin`. Run it again whenever the road changes.
-- Scenery only this track has: `src/bay` (redwoods, ferns, light shafts, bridge, city, boats). All built in code, no downloads.
+- Scenery only this track has: `src/bay` (redwoods, ferns, cypress, light shafts, tall grass and poppies, bridge, city, boats, fog banks). All built in code, no downloads. Grass follows the graphics quality setting.
+- Fog: the low layer over the strait is part of the shared haze in `src/render/sky.ts` (`fogAmount`, `airAmount`), skipped while both ends of a line of sight are above 125 m; `src/bay/fog.ts` adds banks standing out of it. The bridge deck stays above it up to the finish.
 - The rider dresses for the weather: T-shirt, bare arms, sunglasses, hip pack and red helmet here, winter jacket on the fjord (`SUMMER` in `src/rider/figure.ts`).
 - `road.span` is the stretch on the bridge: no ground, no roadside strip, barriers 6.4 m from the centre line.
 - Tests run on the fjord unless they set `TRACK`; `src/bay/bay.test.ts` covers this track.

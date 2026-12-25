@@ -3,7 +3,7 @@ import * as THREE from 'three/webgpu';
 import { cameraPosition, cameraViewMatrix, Fn, float, instancedBufferAttribute, Loop, int, max, mix, mrt, normalize, positionWorld, smoothstep, texture, time, uv, vec2, vec3, vec4 } from 'three/tsl';
 import type { RoadQuery, System, TerrainQuery } from '../core/types.ts';
 import type { View } from '../render/pipeline.ts';
-import { atmo, hazeAmount, hazeColor, skyBase, worldPos } from '../render/sky.ts';
+import { atmo, fogAmount, fogColor, hazeAmount, hazeColor, skyBase, worldPos } from '../render/sky.ts';
 import { clamp, rng } from '../core/noise.ts';
 import { bakedNormal, detailTile, groundSurface, heightTexture, mountainShadow, skyVisibility, useBakedMaps } from './ground.ts';
 import { decodeTree, DOMAIN, loadTerrain, type BakedTerrain, type TerrainLevel } from './terrain.ts';
@@ -108,7 +108,8 @@ export function createLandscape(view: View, road: RoadQuery, terrain: TerrainQue
       const lit = mix(body, mix(sky, mountain, hit), mirror);
       // Less haze than the slopes above it, or the water turns to milk.
       const mist: N = hazeAmount;
-      return mix(lit, (hazeColor as N).mul(mist.mul(0.35).add(0.62)), mist.mul(mist.mul(0.4).add(0.6)));
+      const sea: N = mix(lit, (hazeColor as N).mul(mist.mul(0.35).add(0.62)), mist.mul(mist.mul(0.4).add(0.6)));
+      return track.snow ? sea : mix(sea, fogColor, fogAmount);
     })();
     const sea = new THREE.Mesh(new THREE.PlaneGeometry(26000, 26000).rotateX(-Math.PI / 2), m);
     sea.position.set(2400, 0, -7000); sea.name = 'fjord'; view.world.add(sea);

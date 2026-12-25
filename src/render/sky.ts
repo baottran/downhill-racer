@@ -1,6 +1,7 @@
 // Shared light and sky values as shader uniforms. Anything that needs to match the sky reads these.
 import * as THREE from 'three/webgpu';
-import { Fn, uniform, vec3, float, mix, smoothstep, positionWorld, cameraPosition, dot, max, pow, exp, mx_fractal_noise_float } from 'three/tsl';
+import { Fn, uniform, vec3, vec4, float, mix, smoothstep, positionWorld, cameraPosition, dot, max, pow, exp, time, If, texture, vec2, mx_fractal_noise_float } from 'three/tsl';
+import { clamp, lerp, rng } from '../core/noise.ts';
 import { track } from '../core/track.ts';
 import { GLOW_DIR, type AtmosphereValues } from '../core/atmosphere.ts';
 
@@ -60,3 +61,46 @@ export const hazeAmount: N = Fn(() => {
   const thick = mix(float(1.7), float(0.75), smoothstep(0, 600, mid));
   return float(1).sub(exp(dist.mul(atmo.haze).mul(thick).negate())).clamp(0, 0.97);
 })();
+
+/** Low fog over the Golden Gate, lit by the sunset. */
+export const fogBase: N = Fn(() => {
+  const d = (positionWorld as N).sub(cameraPosition).normalize(), toward = max(dot(d.xz.normalize(), atmo.glowDir.xz.normalize()), 0);
+  return mix((atmo.horizon as N).mul(0.82).add((atmo.zenith as N).mul(0.12)), atmo.horizon, 0.4).add((atmo.glow as N).mul(pow(toward, 3).mul(0.34).add(0.03)));
+})();
+/** Billows, worked out once: r is their height, g how far they rise towards the sun. 8 cells across, repeating. */
+function billows(): THREE.DataTexture {
+  const S = 256, C = 8, r = rng(1579), dirs = Array.from({ length: C * C }, () => r() * 6.283), h = new Float32Array(S * S), px = new Uint8Array(S * S * 4), fade = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
+  for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
+    const x = i / S * C, y = j / S * C, X = x | 0, Y = y | 0, u = x - X, v = y - Y, g = (a: number, b: number) => { const d = dirs[((Y + b) % C) * C + (X + a) % C]; return Math.cos(d) * (u - a) + Math.sin(d) * (v - b); };
+    h[j * S + i] = lerp(lerp(g(0, 0), g(1, 0), fade(u)), lerp(g(0, 1), g(1, 1), fade(u)), fade(v)) * 1.25;
+  }
+  // A step of about a quarter cell towards the light: +x, -z.
+  for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const k = j * S + i, to = ((j + S - 9) % S) * S + (i + 6) % S; px[k * 4] = 127.5 + 127.5 * clamp(h[k], -1, 1); px[k * 4 + 1] = 127.5 + 127.5 * clamp(h[k] - h[to], -1, 1); px[k * 4 + 3] = 255; }
+  const t = new THREE.DataTexture(px, S, S); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
+}
+/** Colour of the fog between the eye and a point, and how much of it there is. A layer with a soft, uneven top: what stands taller rises out of it. */
+const layer: N = track.snow ? vec4(0) : (() => { const map: N = texture(billows()); return Fn(() => {
+  const eye: N = cameraPosition, to = (positionWorld as N).sub(eye).toVar(), y1: N = (worldPos as N).y, SOFT = 11, out: N = vec4(0).toVar();
+  // Nothing to work out while both ends of the line of sight are well above it: the whole forest, and the hills.
+  If(eye.y.min(y1).lessThan(125), () => {
+    // Its shape is read where the line of sight dips into the layer.
+    const t = eye.y.sub(46).div(eye.y.sub(y1).max(0.01)).clamp(0, 1), q: N = (worldPos as N).sub(to.mul(float(1).sub(y1.lessThan(46).select(t, float(1))))).toVar(), drift = (time as N).mul(2.2);
+    const look = (m: N, by: number): N => map.sample(vec2(q.x.add(drift.mul(by)), q.z).div(m).div(8)).level(0).xy.mul(2).sub(1);
+    const both = look(vec2(330, 260), 1).mul(0.65).add(look(vec2(95, 80), 1.4).mul(0.35)).toVar(), n: N = both.x;
+    // Thick off the ocean, torn into tongues inside the bay, clear by the city.
+    const sea = smoothstep(-300, 1500, q.x), full = smoothstep(-0.35, 0.30, n.add(sea.mul(0.75)).sub(0.42)).mul(smoothstep(-1500, -300, q.x)).mul(smoothstep(-1500, -2050, q.z.add(max(q.x.sub(1500), 0).mul(-0.35))));
+    const top = n.mul(20).add(sea.mul(8)).add(26);
+    const under = (y: N): N => { const over = max(y.sub(top), 0); return y.min(top).add(float(1).sub(exp(over.div(-SOFT))).mul(SOFT)); };
+    const low: N = eye.y.min(y1), high: N = max(max(eye.y, y1), low.add(0.5)), share = under(high).sub(under(low)).div(high.sub(low)).clamp(0, 1);
+    // Crests catch the sun, hollows go lilac.
+    const tone = mix(vec3(0.66, 0.68, 0.82), vec3(1.14, 1.06, 0.98), smoothstep(-0.30, 0.28, both.y.add(n.mul(0.35))));
+    out.assign(vec4(fogBase.mul(tone), float(1).sub(exp(to.length().mul(share).mul(full).mul(-0.0075))).mul(0.96)));
+  });
+  return out;
+})().toVar(); })();
+export const fogAmount: N = layer.w;
+/** The same fog with its billows shaded. */
+export const fogColor: N = layer.xyz;
+/** Haze and fog together, for everything the scene fogs by itself. */
+export const airAmount: N = track.snow ? hazeAmount : float(1).sub(float(1).sub(hazeAmount).mul(float(1).sub(fogAmount)));
+export const airColor: N = track.snow ? hazeColor : mix(hazeColor, fogColor, (fogAmount as N).div((airAmount as N).max(1e-4)).clamp());
