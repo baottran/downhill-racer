@@ -122,7 +122,7 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
     })();
   }
   if (fx.has('bloom')) { const t: N = convertToTexture(node); node = t.add(bloom(t, 0.3, 0.55, 1.0)); }
-  if (toon) node = node.rgb.add(sunbeams(aspect, atmo.glow, depth).mul(vel.sample(uv()).z.clamp().mul(-0.8).add(1)));
+  node = node.rgb.add(sunbeams(aspect, atmo.glow, depth, toon).mul(vel.sample(uv()).z.clamp().mul(-0.8).add(1)));
   // Thin streaks of air and ice crystals rushing past, only around the rim.
   const p0: N = fromEye.mul(vec2(aspect, 1)), radius: N = p0.length();
   const streak = (lanes: number, speed: number, seed: number, width: number): N => {

@@ -143,8 +143,6 @@ export const TUNING = {
     push: 0.16,
     lessDrag: 0.3,
     grip: 0.2,
-    /** Nobody goes faster than this. */
-    topSpeed: kmh(205),
   },
 
   wobble: {

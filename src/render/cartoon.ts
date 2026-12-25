@@ -74,13 +74,16 @@ export function painted(tex: N, vel: N, size: N): N {
   return mix(best, own, vel.sample(u).z.clamp()) as N;
 }
 
-/** Shafts of light from the last glow: uneven, soft-edged, drifting slowly. Only as strong as the open sky around their source. */
-export function sunbeams(aspect: N, tint: N, depth: N): N {
+/** Shafts of light from the last glow: uneven, soft-edged, drifting slowly. Only as strong as the open sky around their source.
+ *  Drawn shapes in the cartoon; broader and hazier, melting into each other, in the realistic look. */
+export function sunbeams(aspect: N, tint: N, depth: N, toon: boolean): N {
   const at: N = (sunAt as N).xy, p: N = (uv() as N).sub(at).mul(vec2(aspect, 1)), r = p.length(), a: N = atan(p.y, p.x), t: N = (time as N).mul(0.04);
   const wave = (k: number, o: number, drift: number): N => a.mul(k).add(o).add(t.mul(drift)).sin();
-  const shaft = smoothstep(0.0, 1.05, wave(3, 0.6, 1).mul(0.5).add(wave(11, 2.1, -1.6).mul(0.6)).add(wave(23, 4.4, 2.3).mul(0.45)));
+  const shaft = toon ? smoothstep(0.0, 1.05, wave(3, 0.6, 1).mul(0.5).add(wave(11, 2.1, -1.6).mul(0.6)).add(wave(23, 4.4, 2.3).mul(0.45)))
+    : smoothstep(-0.7, 1.5, wave(3, 0.6, 1).mul(0.45).add(wave(11, 2.1, -1.6).mul(0.55)).add(wave(23, 4.4, 2.3).mul(0.35)).add(wave(41, 1.2, -3).mul(0.18)));
+  const [beam, halo] = toon ? [0.62, 0.26] : [0.95, 0.50];
   let open: N = float(0); for (const [x, y] of [[0, 0], [-0.05, 0.02], [0.05, 0.02], [-0.025, -0.05], [0.025, -0.05], [0, 0.06]]) open = open.add(smoothstep(1e-5, 0, depth.sample(at.add(vec2(x, y)).clamp(0.002, 0.998)).r).div(6));
-  return tint.mul(shaft.mul(smoothstep(0.02, 0.35, r)).mul(r.mul(-1.15).exp()).mul(1.25).add(r.mul(r).mul(-7).exp().mul(0.42))).mul(smoothstep(0.40, 0.75, (uv() as N).y).mul(-0.55).add(1)).mul((sunAt as N).z).mul((open as N).mul(0.9).add(0.1));
+  return tint.mul(shaft.mul(smoothstep(0.02, 0.35, r)).mul(r.mul(-1.15).exp()).mul(beam).add(r.mul(r).mul(-7).exp().mul(halo))).mul(smoothstep(0.40, 0.75, (uv() as N).y).mul(-0.55).add(1)).mul((sunAt as N).z).mul((open as N).mul(0.9).add(0.1));
 }
 
 /** Richer than the realistic tone curve, then gathered into a few steps of brightness. The sky keeps its smooth fade. */

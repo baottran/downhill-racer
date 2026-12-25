@@ -37,7 +37,7 @@ test('steering away straightens it; steering in for ever never spins it', () => 
 test('wild inputs stay on the road and in range', () => {
   for (const seed of [1, 2, 3]) {
     const r = rng(seed); let n = 0;
-    const out = run((st, o) => { if (n++ % 30 === 0) Object.assign(o, { steer: Math.round(r() * 2 - 1), tuck: +(r() > 0.3), brake: +(r() > 0.8), slide: r() > 0.7 }); assert.ok(Math.abs(st.d) < 6 && st.speed <= CAR.topSpeed + 1e-6 && st.multiplier >= 1 && st.multiplier <= 5); }, 0, 0, 120);
+    const out = run((st, o) => { if (n++ % 30 === 0) Object.assign(o, { steer: Math.round(r() * 2 - 1), tuck: +(r() > 0.3), brake: +(r() > 0.8), slide: r() > 0.7 }); assert.ok(Math.abs(st.d) < 6 && st.speed < 120 && st.multiplier >= 1 && st.multiplier <= 5); }, 0, 0, 120);
     assert.ok(out.st.s > 300);
   }
 });

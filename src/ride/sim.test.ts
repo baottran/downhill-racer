@@ -384,6 +384,7 @@ test('momentum: fast clean riding opens the top level, which is faster; braking 
   assert.ok(braked.st.rush < 0.1, `${braked.st.rush}`);
   const crash = play(2720, 110, () => ({ steer: -1 }), { momentum: 0.9 }); assert.ok(crash.cause && crash.st.momentum === 0);
 });
-test('nobody passes the top speed', () => {
-  assert.ok(play(4700, 200, (st, t) => (t < 5 ? { tuck: 1, steer: steerWell(st) } : null), { momentum: 1 }).st.speed <= T.momentum.topSpeed + 1e-6);
+test('there is no speed cap, only air drag', () => {
+  // No cap: well above the old 205 km/h, speed only ever eases off through drag.
+  const over = play(4700, 260, (st, t) => (t < 0.5 ? { tuck: 1, steer: steerWell(st) } : null), { momentum: 1 }).st.speed * 3.6; assert.ok(over > 235 && over < 265, `${over}`);
 });

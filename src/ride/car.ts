@@ -13,7 +13,8 @@ export const CAR = {
   /** Half the body's width and length. `slack` lets the corners overlap a rail slightly: the road is narrow and this is a game. */
   half: { wide: 0.81, long: 2.05 }, slack: 0.85,
   pull: 1.3, rolling: 0.012, drag: 0.00135,
-  engine: 0.62, engineTop: kmh(235), engineBrake: 0.10, brake: 1.15, topSpeed: kmh(215),
+  /** Full pull up to `enginePower`, then the same power spread over more speed. Only air drag limits the car: there is no top speed. */
+  engine: 0.62, enginePower: kmh(95), engineBrake: 0.10, brake: 1.15,
   throttleTime: 0.12, brakeTime: 0.1,
   /** Cornering limits, g. Steering on the grip has `authority` and follows this share of the bend by itself. */
   grip: 1.45, authority: 1.4, follow: 0.35, alignFree: 2.0, alignSteering: 0.6, minTurnSpeed: 7, maxYaw: 0.9,
@@ -190,12 +191,12 @@ export function createCarSim(road: RoadQuery): TunedRideSim {
 
     const hand = st.slideDir && input.slide ? 1 : 0, a0 = Math.abs(st.slideAngle), over = clamp(Math.abs(need) / cap - 1, 0, 1);
     let a = (CAR.pull * G * p.grade) / Math.hypot(1, p.grade) - CAR.rolling * G - CAR.drag * (1 - T.boost.lessDrag * st.boost) * (1 - T.momentum.lessDrag * st.rush) * v * v;
-    a += G * CAR.engine * st.tuck * (1 - hand) * Math.max(0, 1 - (v / CAR.engineTop) ** 2) * lerp(1, 0.6, st.slide) - G * CAR.engineBrake * (1 - st.tuck) * smoothstep(0, 5, v);
+    a += G * CAR.engine * st.tuck * (1 - hand) * Math.min(1, CAR.enginePower / Math.max(v, 1)) * lerp(1, 0.6, st.slide) - G * CAR.engineBrake * (1 - st.tuck) * smoothstep(0, 5, v);
     a += G * (CAR.boost.push * st.boost + T.momentum.push * st.rush * (1 - st.slide)) * (1 - st.brake);
     a -= CAR.brake * G * st.brake * lerp(1, 0.6, st.slide) * smoothstep(0, 3, v) + CAR.cornerScrub * G * (lat / G) ** 2 * (1 - st.slide);
     a -= G * st.slide * (D.slow + D.slowDeep * smoothstep(D.deep, D.max, a0) + D.slowStraight * (1 - inBend) + D.slowHand * hand + D.overspeed * smoothstep(0, 0.4, over));
     a -= T.edge.gravelSlowing * G * gravel * smoothstep(0, 8, v);
-    st.speed = clamp(v + a * dt, 0, Math.max(v - 2 * dt, CAR.topSpeed));
+    st.speed = Math.max(0, v + a * dt);
 
     const along = (st.speed * Math.cos(st.yaw)) / Math.max(0.5, 1 - p.curvature * st.d), was = st.d;
     st.yaw = clamp(st.yaw + (lat / Math.max(v, CAR.minTurnSpeed) * smoothstep(0, 3, v) - p.curvature * along) * dt, -CAR.maxYaw, CAR.maxYaw);

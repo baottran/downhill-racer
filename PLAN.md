@@ -34,8 +34,8 @@ Assumed: keyboard and gamepad, single player, best score saved in the browser.
 
 - **Boost, two phases:** leaving a drift fires a burst once the bend opens (longer drift, longer burst; a near miss gives a short one).
   Holding the tuck for 1.5 s above 95 km/h reaches full flight until you leave it. Touching anything or braking ends both. Numbers in `tuning.ts`.
-- **Momentum, the level above boost:** fills with fast clean riding, drifts and near misses. Full opens the top level (more push, less drag, more grip, up to
-  205 km/h; ice-blue speed, air trails, wider view). Braking, riding slowly or touching an edge drains it, and it closes below 45%, so it is won and lost several times a run.
+- **Momentum, the level above boost:** fills with fast clean riding, drifts and near misses. Full opens the top level (more push, less drag, more grip;
+  no speed cap, only air drag; ice-blue speed, air trails, wider view). Braking, riding slowly or touching an edge drains it, and it closes below 45%, so it is won and lost several times a run.
 - **Core decision:** how late to leave the tuck, and how fast to enter the drift, for the next corner.
 - **Also:** R restarts instantly, Esc pauses, gamepad equivalents. Lean ramps in over 0.15-0.25 s* on keyboard. First-run prompts teach each move.
 - **Downhill pull:** 2.5 times* real gravity along the slope. With real gravity a full tuck on a 9% road tops out near 81 km/h, too slow for this run.

@@ -306,7 +306,7 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
     const over = clamp(Math.abs(need) / cap - 1, 0, 1);
     a -= G * st.slide * (lerp(T.slide.slowStraight, T.slide.slowBend, inBend) + T.slide.overspeed * smoothstep(0, 0.4, over) + T.slide.handSlow * m.hand);
     a -= T.edge.gravelSlowing * G * gravel * smoothstep(0, 8, v);
-    st.speed = clamp(v + a * dt, 0, Math.max(v - 2 * dt, T.momentum.topSpeed));
+    st.speed = Math.max(0, v + a * dt); // no cap: air drag sets the limit
 
     // Move.
     const lims: [number, number] = [road.edge(st.s, -1).offset - T.edge.body, road.edge(st.s, 1).offset - T.edge.body];
