@@ -5,9 +5,12 @@ import type { View } from '../render/pipeline.ts';
 import type { Settings } from '../core/settings.ts';
 import { clamp, lerp, noise3, smoothstep } from '../core/noise.ts';
 
+/** Seconds ahead, and how much each counts. */
+const SIGHT = [[0.9, 0.35], [1.5, 0.4], [2.2, 0.25]] as const;
+
 export function createCamera(view: View, road: RoadQuery, settings: Settings): System {
   const cam = view.camera, pos = new THREE.Vector3(), look = new THREE.Vector3(), rider = new THREE.Vector3(), t: Vec3 = { x: 0, y: 0, z: 0 };
-  let height = 1.6, side = 0, aheadD = 0, roll = 0, drift = 0, lag = 0, lagV = 0, lastV = 0, jolt = 0, tele = 0, hfov = 70, heading = 0, fresh = true;
+  let height = 1.6, side = 0, aheadD = 0, roll = 0, drift = 0, turn = 0, lag = 0, lagV = 0, lastV = 0, jolt = 0, tele = 0, hfov = 70, heading = 0, fresh = true;
   const ease = (v: number, target: number, rate: number, dt: number) => lerp(v, target, 1 - Math.exp(-rate * dt));
 
   function update({ dt, time, ride, events, paused }: FrameInfo) {
@@ -16,9 +19,17 @@ export function createCamera(view: View, road: RoadQuery, settings: Settings): S
     const next = road.sample(ride.s + clamp(v * 1.1, 8, 34));
     const bend = clamp(next.curvature * 60, -1, 1);
     const k = fresh ? 1e6 : 1;
-    height = ease(height, lerp(1.62, 1.12, fast) - 0.18 * ride.tuck - 0.14 * ride.rush, 2.5 * k, dt || 1e-3);
+    // Where the road goes over the next two seconds, seen from the rider: 0 straight on, 1 clearly to the right.
+    let way = 0;
+    for (const [sec, share] of SIGHT) {
+      road.toWorld(ride.s + Math.max(v, 7) * sec, 0, 0, t); const x = t.x - ride.position.x, z = t.z - ride.position.z;
+      way += share * Math.atan2(x * Math.cos(travel) + z * Math.sin(travel), x * Math.sin(travel) - z * Math.cos(travel));
+    }
+    // Step to the inside of the coming bend and up a little, so the rider's body is not between the eye and the turn. In a drift the rider already hangs out of the way.
+    turn = ease(turn, Math.tanh(way / 0.10) * (1 - ride.slide) * (1 - 0.6 * smoothstep(0.25, 0.7, Math.abs(way))), 2.6 * k, dt || 1e-3);
+    height = ease(height, lerp(1.62, 1.12, fast) - 0.18 * ride.tuck - 0.14 * ride.rush + 0.36 * Math.abs(turn), 2.5 * k, dt || 1e-3);
     drift = ease(drift, ride.slide, 5 * k, dt || 1e-3); // drifts swing wide of the camera, so it drops back to keep the board in view
-    side = ease(side, -bend * 0.7, 1.6 * k, dt || 1e-3);
+    side = ease(side, turn * 1.05, 5 * k, dt || 1e-3);
     aheadD = ease(aheadD, ride.d * 0.5, 3 * k, dt || 1e-3);
     heading = ease(heading, travel, 7 * k, dt || 1e-3);
     // Surges: the rider pulls away from the camera, which then catches up like something on a spring.
@@ -30,7 +41,7 @@ export function createCamera(view: View, road: RoadQuery, settings: Settings): S
     // The view widens with speed and again with boost; the camera moves in to match, so the rider keeps their size.
     const want = lerp(70, 70 + 28 * S.fov, fast) + S.fov * (12 * tele + 9 * ride.rush);
     hfov += fresh ? want - hfov : clamp(want - hfov, -16 * dt, 60 * dt);
-    const half = Math.tan(hfov * Math.PI / 360), dist = 3.9 * Math.tan(35 * Math.PI / 180) / half + 0.35 + 1.1 * drift + lag;
+    const half = Math.tan(hfov * Math.PI / 360), dist = 3.9 * Math.tan(35 * Math.PI / 180) / half + 0.35 + 1.1 * drift + 0.6 * Math.abs(turn) + lag;
 
     // Stand behind the direction of travel, but never inside a wall or beyond the edge.
     const px = ride.position.x - Math.sin(heading) * dist + here.right.x * side, pz = ride.position.z + Math.cos(heading) * dist + here.right.z * side;

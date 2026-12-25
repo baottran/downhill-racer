@@ -74,7 +74,7 @@ straights and 8-10 m in bends, brightening as dusk falls; arrow boards on bends 
 In priority order. The first three do most of the work; screen effects only amplify them.
 
 1. **Things passing close by:** rail posts, reflector poles, dashes, cracks, snowbanks and rock at regular spacing.
-2. **Chase camera:** 1.5-1.7 m high cruising, 1.2-1.3 m in a tuck, 3-4 m behind, offset toward the outside of the next bend and looking 1-1.5 s ahead. It must see over the 0.75 m rail; 0.5 m is for photo shots only.
+2. **Chase camera:** 1.5-1.7 m high cruising, 1.2-1.3 m in a tuck, 3-4 m behind, stepping to the inside of the next bend and up a little so the rider never hides the turn, and looking 1-1.5 s ahead. It must see over the 0.75 m rail; 0.5 m is for photo shots only.
 3. **Sound:** a soft, subtle wind leads. Wheels and passing posts are barely there (the hum was tiring in play). Quieter beside rock. The drift roar is the main gameplay cue.
 4. **Widening view:** 70 to 90 degrees horizontal (43 to 59 vertical, which is what Three.js uses), at most 8 degrees per second, moving closer as it widens so the rider keeps their size.
 5. **Motion blur:** along true motion, same strength at any frame rate; rider, horizon and the road beyond 40 m stay sharp.
