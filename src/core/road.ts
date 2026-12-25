@@ -45,6 +45,8 @@ const DESIGNS: Record<TrackId, { sections: SectionDef[]; end: number; from: [num
 export const HALF_WIDTH = 3.6;
 /** From the centre line to the barrier on the bridge: wider than the road, for arriving fast. */
 const BRIDGE_EDGE = 6.4;
+/** The drop-in: both tracks start steep, then ease into the first section's own grade. Metres (the change is spread over 60 m either side) and grade. */
+const DROP_IN = { until: 180, grade: 0.2 };
 const FLAT_FINISH = 150;
 /** Road left after the finish line, for rolling to a stop. */
 const ROLL_OUT = 70;
@@ -82,6 +84,8 @@ export function createRoad(id: TrackId = track.id): RoadQuery {
   const length = kappa.length - 1;
   sections[sections.length - 1].end = length;
   const N = kappa.length;
+  const usual = grades[0];
+  for (let i = 0; i < DROP_IN.until; i++) grades[i] = DROP_IN.grade;
   for (let i = N - FLAT_FINISH; i < N; i++) grades[i] = 0.004;
 
   const rawK = Float64Array.from(kappa);
@@ -93,6 +97,11 @@ export function createRoad(id: TrackId = track.id): RoadQuery {
 
   const X = new Float64Array(N), Y = new Float64Array(N), Z = new Float64Array(N), HD = new Float64Array(N);
   [X[0], Z[0]] = design.from;
+  // A steeper start covers less ground. Begin that much further on, so the rest of the road stays exactly where it was.
+  for (let i = 1, h = 0; i <= DROP_IN.until + 60; i++) {
+    const g = (G[i - 1] + G[i]) / 2, lost = 1 / Math.hypot(1, usual) - 1 / Math.hypot(1, g), next = h + (K[i - 1] + K[i]) / 2;
+    X[0] += Math.sin((h + next) / 2) * lost; Z[0] -= Math.cos((h + next) / 2) * lost; h = next;
+  }
   for (let i = 1; i < N; i++) {
     HD[i] = HD[i - 1] + (K[i - 1] + K[i]) / 2;
     const h = (HD[i - 1] + HD[i]) / 2, g = (G[i - 1] + G[i]) / 2, flat = 1 / Math.hypot(1, g);

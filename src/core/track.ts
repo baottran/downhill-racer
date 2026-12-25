@@ -21,9 +21,9 @@ export interface Track {
 }
 
 export const TRACKS: Record<TrackId, Track> = {
-  fjord: { id: 'fjord', name: 'Fjord', place: 'Norway, winter dusk', key: 'fjord', terrain: '/data/terrain.bin', demo: 2215, glow: [0.62, 0.05, -0.78], rays: [0.62, 0.30, -0.78], snow: true,
+  fjord: { id: 'fjord', name: 'Fjord', place: 'Norway, winter dusk', key: 'fjord.steep', terrain: '/data/terrain.bin', demo: 2215, glow: [0.62, 0.05, -0.78], rays: [0.62, 0.30, -0.78], snow: true,
     galleries: [[1240, 1410], [2290, 2480], [3000, 3200], [4910, 5110]], street: [5350, 5975], hairpins: 3420 },
-  bay: { id: 'bay', name: 'Golden Gate', place: 'San Francisco, sunset', key: 'bay.mid', terrain: '/data/bay.bin', demo: 2480, glow: [0.62, 0.085, -0.78], rays: [0.62, 0.115, -0.78], snow: false,
+  bay: { id: 'bay', name: 'Golden Gate', place: 'San Francisco, sunset', key: 'bay.steep', terrain: '/data/bay.bin', demo: 2480, glow: [0.62, 0.085, -0.78], rays: [0.62, 0.115, -0.78], snow: false,
     galleries: [], street: [4390, 5880], hairpins: 3300 },
 };
 

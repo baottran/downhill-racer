@@ -56,13 +56,13 @@ test('same inputs give an identical run', () => {
   assert.equal(c.trace, d.trace);
 });
 
-test('a standing start takes two or three pushes to about 30 km/h', () => {
+test('a standing start takes two or three pushes to about 38 km/h on the steep drop-in', () => {
   let at = 0;
   const r = play(0, 0, (st, t) => { if (st.push > 0) at = t; return t < 6 ? { steer: steerWell(st) } : null; });
   const pushes = r.log.filter((e) => e.type === 'push').length;
   assert.ok(pushes === 2 || pushes === 3, `${pushes} pushes`);
   const after = play(0, 0, (st, t) => (t <= at ? { steer: steerWell(st) } : null)).st.speed * 3.6;
-  assert.ok(after > 25 && after < 37, `${after} km/h after pushing`);
+  assert.ok(after > 32 && after < 45, `${after} km/h after pushing`);
 });
 
 test('holding tuck forever ends in a crash', () => {

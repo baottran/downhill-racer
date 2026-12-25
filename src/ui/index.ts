@@ -55,7 +55,7 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
   </div>
   <section class="menu title" hidden><h1>Downhill Racer</h1>
     <div class="pick" role="group" aria-label="Track">${Object.values(TRACKS).map((t) => `<button data-track="${t.id}" aria-pressed="${t === track}" title="${t.place}">${t.name}</button>`).join('')}</div>
-    <div class="pick" role="group" aria-label="Vehicle"><button data-ride="board">Longboard</button><button data-ride="86">86</button></div><p class="best"></p>
+    <div class="pick" role="group" aria-label="Vehicle"><button data-ride="board">Longboard</button><button data-ride="86">AE86</button></div><p class="best"></p>
     <nav><button data-do="start">Ride</button><button data-do="settings">Settings</button></nav>
     <dl></dl><p class="quiet"></p></section>
   <section class="menu pause" hidden><h2>Paused</h2>

@@ -39,7 +39,7 @@ Assumed: keyboard and gamepad, single player, best score saved in the browser.
 - **Core decision:** how late to leave the tuck, and how fast to enter the drift, for the next corner.
 - **Also:** R restarts instantly, Esc pauses, gamepad equivalents. Lean ramps in over 0.15-0.25 s* on keyboard. First-run prompts teach each move.
 - **Downhill pull:** 2.5 times* real gravity along the slope. With real gravity a full tuck on a 9% road tops out near 81 km/h, too slow for this run.
-- **Start:** two or three pushes to about 30 km/h.
+- **Start:** two or three pushes to about 38 km/h, on a 20% drop-in (`DROP_IN` in `src/core/road.ts`, both tracks): the first 180 m or so, easing into the usual grade by about 240 m. The road after it does not move. Changing it means baking both terrains and the replay again.
 - **Rail scrape:** sparks, lost speed and flow.
 - **Crash:** tumble of at most 1.2 s, quick fade, then already rolling at 60% of section speed (at least 45 km/h), clear of the next corner. Back above 70% of section speed within 5 s.
 
@@ -56,7 +56,7 @@ section, 8-10 one-line goals, and 2-3 optional risky lines.
 
 | Section | Length | Grade | Min. radius | Target avg | Scenery and feeling |
 |---|---|---|---|---|---|
-| 1. Summit | 0.8 km | 8-9% | 80 m | 55 km/h | Snow walls, last orange glow; learn and build speed |
+| 1. Summit | 0.8 km | 20% drop-in, then 8-9% | 80 m | 55 km/h | Snow walls, last orange glow; learn and build speed |
 | 2. Open sweepers | 1.4 km | 9% | 100 m | 90 km/h | Wide valley, first big reveal, first full tuck |
 | 3. Cliff traverse | 1.3 km | 9-10% | 80 m | 95 km/h | Rail one side, rock the other; highest sense of speed |
 | 4. Hairpins | 1.2 km | 9% | 22-25 m | 88 km/h | 3-4 splayed hairpins; drifts and sparks |
