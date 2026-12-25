@@ -15,12 +15,13 @@ test('redwoods to San Francisco: about 6 km, five sections, a straight bridge hi
   for (let s = span[0]; s <= span[1]; s += 10) { const p = road.sample(s); assert.ok(p.y > 30 && Math.abs(p.curvature) < 1e-3 && Math.abs(p.bank) < 0.02, `at ${s}`); assert.ok(road.edge(s, 1).offset > 6 || s < span[0] + 10 || s > span[1] - 10); }
   assert.ok(Math.abs(road.sample(span[0]).heading) < 0.02, 'the bridge runs due south');
 });
+test('the finish line is half way over the bridge', () => { assert.ok(Math.abs(road.finish - (span[0] + span[1]) / 2) <= 1); });
 test('the road never comes close to itself', () => {
   const p = []; for (let s = 0; s < road.length; s += 6) p.push(road.sample(s));
   for (let i = 0; i < p.length; i++) for (let j = i + 25; j < p.length; j++) assert.ok(Math.hypot(p[i].x - p[j].x, p[i].z - p[j].z) > 40, `${i * 6} and ${j * 6}`);
 });
 test('the longboard gets down clean with either driver and keeps its speed over the bridge', () => {
-  for (const bot of [autopilot, styles.keyboard()]) { const r = ride(road, bot); assert.ok(r.finished && !r.counts.crash, JSON.stringify(r.counts)); assert.ok(r.time > 150 && r.time < 240, `${r.time}`); assert.ok(r.top * 3.6 > 150); }
+  for (const bot of [autopilot, styles.keyboard()]) { const r = ride(road, bot); assert.ok(r.finished && !r.counts.crash, JSON.stringify(r.counts)); assert.ok(r.time > 125 && r.time < 200, `${r.time}`); assert.ok(r.top * 3.6 > 150); }
 });
 test('the 86 gets down clean, drifting', () => {
   const sim = createCarSim(road), st = sim.state, o = { steer: 0, tuck: 0, brake: 0, slide: false }, n: Record<string, number> = {}; sim.reset(0, 0, 'start');

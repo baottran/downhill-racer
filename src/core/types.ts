@@ -52,6 +52,8 @@ export interface RoadQuery {
   readonly length: number;
   readonly sections: readonly Section[];
   readonly corners: readonly Corner[];
+  /** Where the finish line is. The road runs on past it, so there is room to roll out. */
+  readonly finish: number;
   /** The stretch carried by a bridge, if there is one: no ground, no roadside strip. */
   readonly span: readonly [number, number] | null;
   sample(s: number, out?: RoadSample): RoadSample;

@@ -131,7 +131,7 @@ async function start() {
     } else if (input.riding) input.poll();
     ui.rival(rival && !demo && settings.values.ghost > 0 && draw.mode !== 'finished' ? rival.gap(draw.time, draw.s) : null);
     const info: FrameInfo = { dt, time, ride: draw, events, paused, vehicle };
-    view.updateAtmosphere(draw.s / road.length, draw);
+    view.updateAtmosphere(Math.min(1, draw.s / (road.finish + 70)), draw);
     for (const s of systems) s.update(info);
     gpuTimer?.begin(); view.render(dt);
     gpuTimer?.end().then((t) => { if (t) (w.__gpu ??= []).push(t.delta); });

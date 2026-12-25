@@ -242,7 +242,7 @@ Alpine tunnel and Sierra golden-hour roads, traffic, endless mode, mobile.
 
 ## Second track: Golden Gate
 
-Hawk Hill to San Francisco at sunset, 6.2 km: Redwoods, Hawk Hill, Headlands, Switchbacks, then across the Golden Gate Bridge to the finish in the city. Works with both vehicles, each with its own best run and ghost (`bay`, `bay.86`).
+Hawk Hill to San Francisco at sunset, 6.2 km: Redwoods, Hawk Hill, Headlands, Switchbacks, then out onto the Golden Gate Bridge, with the finish line half way over (`road.finish`). Works with both vehicles, each with its own best run and ghost (`bay.mid`, `bay.mid.86`).
 
 - `src/core/track.ts` says what differs between tracks. One page holds one track; picking another in the menu saves the choice and loads the page again. `?track=bay` picks it without saving.
 - Heading 0 is south, west is +x, so the sun sets over the Pacific on the right and the city lies ahead. Distances are squeezed, directions are true.

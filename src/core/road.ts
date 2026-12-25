@@ -46,6 +46,8 @@ export const HALF_WIDTH = 3.6;
 /** From the centre line to the barrier on the bridge: wider than the road, for arriving fast. */
 const BRIDGE_EDGE = 6.4;
 const FLAT_FINISH = 150;
+/** Road left after the finish line, for rolling to a stop. */
+const ROLL_OUT = 70;
 const RUNOUT = 60;
 const MAX_EXTENT = 36;
 
@@ -215,13 +217,21 @@ export function createRoad(id: TrackId = track.id): RoadQuery {
     return lerp(ext[side][i], ext[side][i + 1], Math.min(1, c - i));
   };
 
+  // How tall a rock cutting is, 0-1: on the bay it grows and dies away over 80 m instead of standing up all at once.
+  const tall = { [-1]: new Float32Array(N).fill(1), [1]: new Float32Array(N).fill(1) } as Record<number, Float32Array>;
+  if (id === 'bay') for (const side of [-1, 1]) {
+    const t = tall[side]; let run = 0;
+    for (let i = 0; i < N; i++) t[i] = run = types[side][i] === 'rock' ? run + 1 : 0;
+    run = 0; for (let i = N - 1; i >= 0; i--) { run = types[side][i] === 'rock' ? run + 1 : 0; t[i] = smoothstep(0, 80, Math.min(t[i], run)); }
+  }
+
   // Ground shape beside the road, relative to the road plane, averaged over 9 m so it never steps.
-  function shape(type: EdgeType, out: number): number { // out = metres beyond the edge offset
+  function shape(type: EdgeType, out: number, k = 1): number { // out = metres beyond the edge offset
     if (out <= 0) return type === 'snow' ? 0 : -0.05;
     switch (type) {
       case 'snow': return 1.5 * smoothstep(0, 1.3, out) + 0.12 * Math.max(0, out - 1.3);
       case 'verge': return -0.15 * smoothstep(0, 2, out) + 0.05 * out;
-      case 'rock': return Math.min(out * 4, 9 + (out - 2.25) * 1.1);
+      case 'rock': return Math.min(out * 4, lerp(1.6, 9, k) + (out - 2.25) * lerp(0.1, 1.1, k));
       default: return -0.1 - 1.1 * Math.max(0, out - 0.7); // rail, blocks, drop: the hillside falls away
     }
   }
@@ -231,7 +241,7 @@ export function createRoad(id: TrackId = track.id): RoadQuery {
     let sum = 0;
     for (let i = -3; i <= 3; i++) {
       const q = clamp(s + i * 1.5, 0, length);
-      sum += shape(types[side][Math.round(q)], a - at(offsets[side], q));
+      sum += shape(types[side][Math.round(q)], a - at(offsets[side], q), tall[side][Math.round(q)]);
     }
     return base + sum / 7;
   }
@@ -248,7 +258,9 @@ export function createRoad(id: TrackId = track.id): RoadQuery {
     return { s, d: side < 0 ? -dist : dist, dist };
   }
 
-  return { length, sections, corners, span, sample, toWorld, edge, sectionAt, extent, shoulderHeight, nearest };
+  // A bridge finishes the ride half way over, with the rest of it ahead.
+  const over = span as [number, number] | null, finish = over ? Math.round((over[0] + over[1]) / 2) : length - ROLL_OUT;
+  return { length, finish, sections, corners, span, sample, toWorld, edge, sectionAt, extent, shoulderHeight, nearest };
 }
 
 export const ROAD_RUNOUT = RUNOUT;

@@ -206,8 +206,6 @@ export const TUNING = {
 
   respawn: { share: 0.6, minSpeed: kmh(45), runwayTime: 2, cornerRadius: 400 },
 
-  /** The finish line sits this far before the end of the road; the rider then rolls to a stop. */
-  finishBeforeEnd: 70,
   rollout: 55,
 
   score: {

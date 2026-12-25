@@ -41,3 +41,10 @@ test('wild inputs stay on the road and in range', () => {
     assert.ok(out.st.s > 300);
   }
 });
+test('a long drift on the throttle keeps its pace, even with the handbrake held', () => {
+  for (const s of [900, 1700, 2600]) for (const hand of [false, true]) {
+    let t = 0; const dir = Math.sign(road.sample(s + 25).curvature) || 1;
+    const { st } = run((q, o) => { t += STEP; const k = road.sample(q.s + q.speed * 0.4).curvature; o.steer = Math.abs(k) > 0.002 ? Math.sign(k) : dir; o.tuck = 1; o.brake = 0; o.slide = hand || t < 0.2; }, s, 30, 6);
+    assert.ok(st.slideDir !== 0 && st.speed * 3.6 > 70, `${s} ${hand}: ${(st.speed * 3.6).toFixed(0)} km/h`);
+  }
+});

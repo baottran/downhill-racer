@@ -32,10 +32,15 @@ export const CAR = {
     /** Help that keeps a drift between the edges, g, growing between these distances from the centre line. */
     hold: 2.0, holdFrom: 0.5, holdTo: 2.3, holdAhead: 0.4,
     /** Slowing in g: always, past `deep`, with no bend to drift round, on the handbrake, and when far too fast. */
-    slow: 0.12, slowDeep: 1.1, slowStraight: 0.35, slowHand: 0.55, overspeed: 2.0, bendLoad: 0.6,
+    slow: 0.10, slowDeep: 0.8, slowStraight: 0.25, slowHand: 0.45, overspeed: 2.0, bendLoad: 0.6,
+    /** Long drifts keep their pace: the car remembers the speed it came in with, and the scrubbing above fades out between these shares of it
+     *  (not `overspeed`). Off the throttle `coast` of it stays. The memory fades in `forget` seconds of grip. */
+    keepFrom: 0.68, keepTo: 0.95, coast: 0.14, forget: 1.5,
+    /** Share of the engine left while sliding, and with the handbrake held on: it only bites for the first `handTime`. */
+    engine: 0.85, engineHand: 0.8, handTime: 0.6,
   },
   /** Walls cost speed and the combo. Only a hit this many times harder than it takes to throw a rider off the board stops the car. */
-  tough: 2.4, toughDrift: 1.6, rub: 0.5,
+  tough: 2.4, toughDrift: 2.2, rub: 0.5,
   boost: { perDrift: 0.95, minDrift: 0.6, maxTime: 2.8, push: 0.5 },
   /** Combo per second of drifting round a bend, seconds of grip before it drops, and how fast it then goes. */
   combo: { gain: 0.45, patience: 2.5, lose: 1.2, scrape: 2.5, impact: 1.5 }, points: 26,
@@ -48,12 +53,12 @@ const num = (v: number, lo: number, hi: number) => (Number.isFinite(v) ? clamp(v
 export const reach = (angle: number) => CAR.half.wide * Math.abs(Math.cos(angle)) + CAR.half.long * CAR.slack * Math.abs(Math.sin(angle));
 
 const freshMemory = () => ({
-  spin: 0, hand: false, foot: false, time: 0, bend: 0, angles: 0, earned: 0, clean: true, waiting: 0, burst: 0, rushing: false, gripped: 0,
+  entry: 0, spin: 0, hand: false, foot: false, time: 0, bend: 0, angles: 0, earned: 0, clean: true, waiting: 0, burst: 0, rushing: false, gripped: 0,
   touching: 0, since: 9, near: [0, 0], nearLock: [-1, -1], nearWait: 0, crashSpeed: 0, crashSpin: 1, finishSpeed: 0, respawned: false,
 });
 
 export function createCarSim(road: RoadQuery): TunedRideSim {
-  const st: RideState = createRideState(), finishS = road.length - T.finishBeforeEnd;
+  const st: RideState = createRideState(), finishS = road.finish;
   let m = freshMemory(), run = { banked: 0, section: 0 }, p: RoadSample = road.sample(0);
   type Emit = (e: GameEvent) => void;
   const combo = (by: number) => { st.multiplier = clamp(st.multiplier + by, 1, T.score.max); };
@@ -189,12 +194,14 @@ export function createCarSim(road: RoadQuery): TunedRideSim {
     const lat = clamp(lerp(gripping, sliding, st.slide), -cap, cap);
     st.grip = Math.max(Math.abs(lat), Math.abs(need)) / cap;
 
-    const hand = st.slideDir && input.slide ? 1 : 0, a0 = Math.abs(st.slideAngle), over = clamp(Math.abs(need) / cap - 1, 0, 1);
+    const hand = st.slideDir && input.slide ? 1 : 0, a0 = Math.abs(st.slideAngle), bite = hand * (1 - smoothstep(D.handTime * 0.5, D.handTime, m.time)), over = clamp(Math.abs(need) / cap - 1, 0, 1);
+    m.entry = v > m.entry ? v : st.slideDir ? m.entry : lerp(m.entry, v, 1 - Math.exp(-dt / D.forget));
+    const pace = smoothstep(D.keepFrom, D.keepTo, v / Math.max(m.entry, 1)), scrub = lerp(lerp(D.coast, 1, pace), pace, st.tuck);
     let a = (CAR.pull * G * p.grade) / Math.hypot(1, p.grade) - CAR.rolling * G - CAR.drag * (1 - T.boost.lessDrag * st.boost) * (1 - T.momentum.lessDrag * st.rush) * v * v;
-    a += G * CAR.engine * st.tuck * (1 - hand) * Math.min(1, CAR.enginePower / Math.max(v, 1)) * lerp(1, 0.6, st.slide) - G * CAR.engineBrake * (1 - st.tuck) * smoothstep(0, 5, v);
+    a += G * CAR.engine * st.tuck * (1 - bite) * lerp(1, D.engineHand, hand) * Math.min(1, CAR.enginePower / Math.max(v, 1)) * lerp(1, D.engine, st.slide) - G * CAR.engineBrake * (1 - st.tuck) * (1 - st.slide) * smoothstep(0, 5, v);
     a += G * (CAR.boost.push * st.boost + T.momentum.push * st.rush * (1 - st.slide)) * (1 - st.brake);
     a -= CAR.brake * G * st.brake * lerp(1, 0.6, st.slide) * smoothstep(0, 3, v) + CAR.cornerScrub * G * (lat / G) ** 2 * (1 - st.slide);
-    a -= G * st.slide * (D.slow + D.slowDeep * smoothstep(D.deep, D.max, a0) + D.slowStraight * (1 - inBend) + D.slowHand * hand + D.overspeed * smoothstep(0, 0.4, over));
+    a -= G * st.slide * (scrub * (D.slow + D.slowDeep * smoothstep(D.deep, D.max, a0) + D.slowStraight * (1 - inBend) + D.slowHand * hand) + D.overspeed * smoothstep(0, 0.4, over));
     a -= T.edge.gravelSlowing * G * gravel * smoothstep(0, 8, v);
     st.speed = Math.max(0, v + a * dt);
 

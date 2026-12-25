@@ -27,7 +27,7 @@ const num = (v: number, lo: number, hi: number) => (Number.isFinite(v) ? clamp(v
 export function respawnPoint(road: RoadQuery, s: number): { s: number; speed: number } {
   const R = T.respawn;
   const speedAt = (q: number) => Math.max(R.minSpeed, R.share * road.sectionAt(q).targetSpeed);
-  let at = clamp(s, 0, road.length - T.finishBeforeEnd - 1);
+  let at = clamp(s, 0, road.finish - 1);
   const i = road.corners.findIndex((c) => c.end > at);
   if (i >= 0) {
     const before = i > 0 ? road.corners[i - 1].end : 0;
@@ -49,7 +49,7 @@ const freshRun = () => ({ banked: 0, slid: new Set<number>(), section: 0 });
 
 export function createRideSim(road: RoadQuery): TunedRideSim {
   const st: RideState = createRideState();
-  const finishS = road.length - T.finishBeforeEnd;
+  const finishS = road.finish;
   let m = freshMemory(), run = freshRun(), p: RoadSample = road.sample(0);
 
   const carveSpeed = (c: Corner) => Math.sqrt(T.grip.carve * G * c.radius);

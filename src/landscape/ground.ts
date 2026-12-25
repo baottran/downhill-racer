@@ -1,7 +1,7 @@
 // Ground colour shared by far terrain and the roadside, so the two never show a seam.
 // Snow, hollows and sky shadow come from the baked terrain maps, looked up by world position, so both meshes read the same values.
 import * as THREE from 'three/webgpu';
-import { Fn, float, fract, fwidth, mix, smoothstep, step, texture, uniform, vec2, vec3, vec4 } from 'three/tsl';
+import { Fn, cameraPosition, float, fract, fwidth, mix, mx_noise_float, smoothstep, step, texture, uniform, vec2, vec3, vec4 } from 'three/tsl';
 import { atmo, worldPos } from '../render/sky.ts';
 import { track } from '../core/track.ts';
 import { GROVE } from '../core/grove.ts';
@@ -78,21 +78,37 @@ export const underTrees: N = Fn(() => {
   const g = GROVE, p: N = worldPos;
   return smoothstep(g.wide, g.wide - g.soft, p.x.sub(g.x).abs()).mul(smoothstep(g.z0 - g.soft / 2, g.z0 + g.soft / 2, p.z)).mul(smoothstep(g.z1, g.z1 - g.soft, p.z));
 })();
+/** The same scan twice, at unrelated sizes and turned, swapped in soft patches: no repeat to spot on a whole hillside. */
+function mixedScan(n: N, a: number, b: number, where: N): { tone: N; bump: N; height: N } {
+  const c = 0.809, s = 0.588, p: N = worldPos, turn = (v: N): N => vec3(v.x.mul(c).sub(v.z.mul(s)), v.y, v.x.mul(s).add(v.z.mul(c))), back = (v: N): N => vec3(v.x.mul(c).add(v.z.mul(s)), v.y, v.z.mul(c).sub(v.x.mul(s)));
+  const one = scanAll('rock', n, a), two = scanAll('rock', turn(n), b, turn(p).add(vec3(17, 5, 31))), k: N = smoothstep(0.38, 0.62, where);
+  return { tone: mix(one.tone, two.tone, k), bump: mix(one.bump, back(two.bump), k), height: mix(one.height, two.height, k) };
+}
+/** Smooth noise 0-1 without a grid or a repeat, for the outlines of meadow, scrub and rock. */
+const soft = (metres: number, seed: number): N => mx_noise_float((worldPos as N).div(metres).add(seed)).mul(0.5).add(0.5);
 /** California coast at the end of summer: gold grass, dark scrub in the hollows, ochre earth where the hill has slipped, brown needles under the redwoods. */
 function coastGround(base: N, rockiness: N, relief: N, far: boolean): { color: N; normal: N; cover: N; rock: N } {
-  const p: N = worldPos, n: N = base, big: N = rockDetail(n, float(83)).toVar(), mid = scanAll('rock', n, 34), near = far ? { tone: float(1), height: float(0.5), bump: vec3(0) } as { tone: N; height: N; bump: N } : scanAll('rock', n, 5.2);
-  const steepness = smoothstep(0.95, 0.72, n.y).mul(0.85).add(0.15), bumpy: N = (near.bump as N).mul(0.7).add(mid.bump.mul(0.8)).add(big.xyz.mul(0.7).mul(relief)).mul(steepness.max(rockiness)).toVar();
+  const p: N = worldPos, n: N = base, big: N = rockDetail(n, float(127)).toVar(), pick: N = soft(46, 3).toVar();
+  const mid = mixedScan(n, 41, 67, pick), near = far ? { tone: float(1), height: float(0.5), bump: vec3(0) } as { tone: N; height: N; bump: N } : mixedScan(n, 5.2, 8.3, soft(11, 9));
+  // Rain has cut the bare slopes into gullies that run straight down, wide ones with narrow ones inside. Slope from two neighbours.
+  const cut = (at: N): N => { const w = mx_noise_float(at.div(60)).mul(2.2), g = (m: number, tall: number): N => mx_noise_float(vec3(at.x.div(m).add(w), at.y.div(tall), at.z.div(m).add(w))).abs(); return g(19, 160).mul(3.4).add(g(7, 70).mul(1.1)); };
+  const gully: N = cut(p).toVar(), carve: N = vec3(cut(p.add(vec3(0.8, 0, 0))).sub(gully), 0, cut(p.add(vec3(0, 0, 0.8))).sub(gully)).div(0.8), distant = smoothstep(60, 260, (worldPos as N).sub(cameraPosition.sub(atmo.origin)).length());
+  // Only bare rock is rough. Grass and earth lie smooth, with soft swells.
+  const bareness = smoothstep(0.80, 0.60, n.y).max(rockiness).toVar(), bumpy: N = (near.bump as N).mul(0.7).add(mid.bump.mul(distant.mul(-0.38).add(0.55))).add(big.xyz.mul(0.30).mul(relief)).add(carve.mul(1.1)).mul(bareness.mul(0.88).add(0.12)).toVar();
   const rough: N = n.sub(bumpy).normalize().toVar(), up: N = rough.y;
-  const blotch = tile.sample(p.xz.mul(1 / 610)).w.toVar(), patch = tile.sample(p.xz.mul(1 / 97)).w.toVar(), crumb = tile.sample(p.xz.mul(1 / 13)).w.toVar(), fine = tile.sample(p.xz.mul(1 / 3.1)).w;
+  const blotch: N = soft(210, 1).toVar(), broad: N = soft(38, 5).toVar(), patch: N = broad.mul(0.65).add(soft(13, 7).mul(0.35)).toVar(), crumb: N = far ? broad : soft(4.3, 2).mul(0.6).add(tile.sample(p.xz.mul(1 / 17)).w.mul(0.4)).toVar();
+  const fine: N = tile.sample(vec2(p.x.mul(0.8).sub(p.z.mul(0.6)), p.x.mul(0.6).add(p.z.mul(0.8))).mul(1 / 5.3)).w.mul(0.5).add(tile.sample(p.xz.mul(1 / 3.1)).w.mul(0.5)).toVar();
   const grass = mix(vec3(0.17, 0.115, 0.030), vec3(0.36, 0.235, 0.075), patch.mul(0.55).add(crumb.mul(0.45)).sub(0.25).mul(2).clamp()).mul(fine.mul(0.9).add(0.55));
   const fresh = mix(vec3(0.050, 0.075, 0.018), vec3(0.125, 0.150, 0.036), crumb.mul(0.6).add(fine.mul(0.4)));
   const scrub = mix(vec3(0.014, 0.024, 0.009), vec3(0.050, 0.066, 0.022), crumb.mul(0.7).add(fine.mul(0.5)).sub(0.1).clamp());
   const soil = mix(vec3(0.15, 0.070, 0.028), vec3(0.34, 0.175, 0.080), mid.height).mul(near.tone);
-  const stone = mix(vec3(0.070, 0.056, 0.044), vec3(0.27, 0.20, 0.145), big.w.mul(0.6).add(mid.height.mul(0.5)).sub(0.15).clamp()).mul(near.tone).mul(near.height.mul(0.8).add(0.6));
-  const damp: N = bakedHollow.sub(0.5).mul(2.6).add(blotch.sub(0.5).mul(1.5)).add(patch.sub(0.5).mul(1.3)).add(crumb.sub(0.5).mul(0.6)).toVar();
-  const meadow = mix(mix(grass, fresh, smoothstep(-0.25, 0.25, damp).mul(0.75)), scrub, smoothstep(0.10, 0.28, damp));
-  const steep = smoothstep(0.80, 0.62, n.y.mul(0.5).add(up.mul(0.5)).add(patch.sub(0.5).mul(0.16)));
-  const slip = smoothstep(0.90, 0.80, n.y.add(patch.sub(0.5).mul(0.2)).add(damp.mul(0.05))).mul(0.8);
+  // Rock lies in long tilted beds, rust and cream, wavering along the cliff.
+  const beds: N = mx_noise_float(vec3(p.x.mul(0.012), p.y.add(p.x.mul(0.22)).add(pick.mul(9)).mul(0.16), p.z.mul(0.012))).mul(0.5).add(0.5);
+  const stone = mix(mix(vec3(0.070, 0.056, 0.044), vec3(0.115, 0.060, 0.036), beds), mix(vec3(0.27, 0.205, 0.15), vec3(0.31, 0.19, 0.115), beds), big.w.mul(0.35).add(mid.height.mul(0.45)).add(beds.mul(0.3)).sub(0.10).clamp()).mul(smoothstep(0, 1.3, gully).mul(0.45).add(0.62)).mul(near.tone).mul(near.height.mul(0.8).add(0.6));
+  const damp: N = bakedHollow.sub(0.5).mul(2.6).add(blotch.sub(0.5).mul(1.3)).add(patch.sub(0.5).mul(1.5)).add(crumb.sub(0.5).mul(0.55)).add(fine.sub(0.5).mul(0.35)).toVar();
+  const meadow = mix(mix(grass, fresh, smoothstep(-0.25, 0.25, damp).mul(0.75)), scrub, smoothstep(0.08, 0.34, damp));
+  const steep = smoothstep(0.80, 0.60, n.y.mul(0.7).add(up.mul(0.3)).add(patch.sub(0.5).mul(0.24)).add(fine.sub(0.5).mul(0.06)));
+  const slip = smoothstep(0.90, 0.76, n.y.add(patch.sub(0.5).mul(0.3)).add(crumb.sub(0.5).mul(0.08)).add(damp.mul(0.05))).mul(0.75);
   const wild = mix(mix(meadow, soil, slip), stone, steep.max(rockiness));
   const litter = mix(vec3(0.022, 0.013, 0.008), vec3(0.085, 0.043, 0.022), crumb.mul(0.5).add(fine.mul(0.6))), moss = mix(litter, vec3(0.030, 0.052, 0.014), smoothstep(0.48, 0.66, patch.mul(0.6).add(crumb.mul(0.4))).mul(0.8));
   // South of the strait it is city: streets and roofs, green only on the hills and in the parks.

@@ -2,7 +2,6 @@
 import * as THREE from 'three/webgpu';
 import { attribute, float, mix, step, fract, texture, time, uv, vec3 } from 'three/tsl';
 import type { RoadQuery } from '../core/types.ts';
-import { TUNING } from '../ride/tuning.ts';
 
 type N = any;
 type Place = (s: number, d: number, h: number, scale?: THREE.Vector3) => THREE.Matrix4;
@@ -17,7 +16,7 @@ function lettering(text: string): THREE.CanvasTexture {
 }
 
 export function buildGates(group: THREE.Group, road: RoadQuery, place: Place, instanced: Instanced): void {
-  const finish = road.length - TUNING.finishBeforeEnd, legs: THREE.Matrix4[] = [], bars: THREE.Matrix4[] = [], lights: THREE.Matrix4[] = [];
+  const finish = road.finish, legs: THREE.Matrix4[] = [], bars: THREE.Matrix4[] = [], lights: THREE.Matrix4[] = [];
   const steel = new THREE.MeshStandardNodeMaterial({ roughness: 0.5, metalness: 0.3 }); steel.colorNode = vec3(0.10, 0.11, 0.13);
   const bulb = new THREE.MeshStandardNodeMaterial({ roughness: 1 }); bulb.colorNode = vec3(0.1); bulb.emissiveNode = vec3(1, 0.86, 0.62).mul(8);
   for (const [s, text] of [[START_GATE, 'DOWNHILL RACER'], [finish, 'FINISH']] as const) {
