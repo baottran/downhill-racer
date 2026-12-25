@@ -1,4 +1,4 @@
-# Downhill
+# Downhill Racer
 
 Read `PLAN.md` for the design. `src/core/types.ts` is the shared contract; read it before writing any system.
 

@@ -34,3 +34,5 @@ kbd{font:600 .82em ui-sans-serif,system-ui,sans-serif;display:inline-block;paddi
 @media (max-width:640px){.sliders label{grid-template-columns:1fr 64px}.sliders label span{grid-column:1/-1}.results .big{gap:28px}.results .big b{font-size:36px}}
 @media (max-height:640px){.menu{justify-content:flex-start;gap:12px}.menu h1{font-size:56px}}
 @media (prefers-reduced-motion:reduce){.pop{animation-duration:1.7s;animation-name:fade}@keyframes fade{0%,100%{opacity:0}15%,75%{opacity:1}}}
+.pick{display:flex;gap:4px;padding:4px;border-radius:12px;background:#0b122080;border:1px solid #fff3}.menu .pick button{font-size:20px;padding:6px 18px}
+.menu .pick button[aria-pressed=true]{background:#ffc369;color:#0b1220;text-shadow:none}.menu .pick button:focus-visible{outline:2px solid #f3f7ff;outline-offset:2px}.menu .pick button[aria-pressed=false]:focus{background:#ffffff2e;color:inherit}

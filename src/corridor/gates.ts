@@ -12,7 +12,7 @@ export const START_GATE = 24;
 function lettering(text: string): THREE.CanvasTexture {
   const c = document.createElement('canvas'); c.width = 1536; c.height = 192; const g = c.getContext('2d')!;
   g.fillStyle = '#d9480f'; g.fillRect(0, 0, c.width, c.height);
-  g.fillStyle = '#fff'; g.font = 'italic 800 150px "Avenir Next Condensed","Helvetica Neue",Arial,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.letterSpacing = '14px'; g.fillText(text, c.width / 2, c.height / 2 + 8);
+  g.fillStyle = '#fff'; g.font = 'italic 800 150px "Avenir Next Condensed","Helvetica Neue",Arial,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.letterSpacing = '14px'; g.fillText(text, c.width / 2, c.height / 2 + 8, c.width - 80);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 
@@ -20,7 +20,7 @@ export function buildGates(group: THREE.Group, road: RoadQuery, place: Place, in
   const finish = road.length - TUNING.finishBeforeEnd, legs: THREE.Matrix4[] = [], bars: THREE.Matrix4[] = [], lights: THREE.Matrix4[] = [];
   const steel = new THREE.MeshStandardNodeMaterial({ roughness: 0.5, metalness: 0.3 }); steel.colorNode = vec3(0.10, 0.11, 0.13);
   const bulb = new THREE.MeshStandardNodeMaterial({ roughness: 1 }); bulb.colorNode = vec3(0.1); bulb.emissiveNode = vec3(1, 0.86, 0.62).mul(8);
-  for (const [s, text] of [[START_GATE, 'DOWNHILL'], [finish, 'FINISH']] as const) {
+  for (const [s, text] of [[START_GATE, 'DOWNHILL RACER'], [finish, 'FINISH']] as const) {
     const l = road.edge(s, -1).offset + 0.75, r = road.edge(s, 1).offset + 0.75, mid = (r - l) / 2, wide = l + r;
     for (const d of [-l, r]) for (const q of [-0.3, 0.3]) legs.push(place(s + q, d, 2.8));
     for (const h of [4.75, 6.25]) bars.push(place(s, mid, h, new THREE.Vector3(wide + 0.3, 1, 1)));

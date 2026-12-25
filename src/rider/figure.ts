@@ -261,7 +261,8 @@ function raised(h: N): N {
 }
 
 /** One material for everything painted per vertex: colour and roughness come with the mesh. */
-export function paintedMaterial(): THREE.MeshStandardNodeMaterial {
+/** `glow`: strength of the cartoon's rim light. Low for big flat panels, which would light up whole. */
+export function paintedMaterial(glow?: number): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial(), paint: N = attribute('paint', 'vec3'), rough: N = attribute('rough', 'float');
   // Broad, soft wear so large areas are not one flat colour. Locked to the cloth, too coarse to shimmer.
   const wear: N = mx_noise_float((positionGeometry as N).mul(vec3(14, 9, 14)));
@@ -272,6 +273,6 @@ export function paintedMaterial(): THREE.MeshStandardNodeMaterial {
   m.normalNode = raised(depth);
   const pit = fold.mul(0.16).add(0.87); // folds hold a little shadow
   m.colorNode = paint.mul((float(1) as N).add(wear.mul(0.09).mul(rough))).mul(mix(vec3(1), weave.tone.mul(0.7).add(0.3).mul(pit), cloth));
-  m.outputNode = mix(output as N, vec4(celShade(ramp(0.86, 0.97, fold), cloth), 1), cartoon) as N;
+  m.outputNode = mix(output as N, vec4(celShade(ramp(0.86, 0.97, fold), cloth, glow), 1), cartoon) as N;
   m.roughnessNode = rough; m.mrtNode = keepSharp; return m;
 }

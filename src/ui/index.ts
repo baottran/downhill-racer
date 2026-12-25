@@ -1,24 +1,28 @@
 // Everything written on the screen: riding display, title, pause, settings and results.
-import type { FrameInfo, RoadQuery, System } from '../core/types.ts';
+import type { FrameInfo, RoadQuery, System, Vehicle } from '../core/types.ts';
 import { COMFORT, DEFAULTS, QUALITY, quality, type Settings, type SettingsValues } from '../core/settings.ts';
 import { clock, gap, type Best, type RunResult, type Verdict } from '../core/run-log.ts';
 import type { MenuInput } from '../core/input.ts';
 import './style.css';
 
 export type Screen = 'ride' | 'title' | 'pause' | 'settings' | 'results';
-export interface UiActions { start(): void; resume(): void; restart(): void; title(): void; settings(): void; back(): void }
+export interface UiActions { start(): void; resume(): void; restart(): void; title(): void; settings(): void; back(): void; pick(v: Vehicle): void }
 export interface Ui extends System {
   show(screen: Screen): void;
   results(r: RunResult, v: Verdict | null): void;
   best(b: Best | null, ghost?: boolean): void;
   /** Seconds behind the ghost, negative when ahead, null without one. */
   rival(gap: number | null): void;
+  /** Which vehicle's name, keys and tips to show. */
+  vehicle(v: Vehicle): void;
   /** Pad steps while a menu is open. */
   menu(m: MenuInput): void;
 }
 
 const KEYS = [['W', 'Tuck, go faster'], ['A D', 'Steer'], ['Space', 'Hold and steer to drift, let go to boost'], ['S', 'Brake, or tighten a drift'], ['Esc', 'Pause'], ['R', 'Restart']];
 const PAD = 'Controller: right trigger tucks, left trigger brakes, A drifts.';
+const CAR_KEYS = [['W', 'Throttle, and keeps a drift going'], ['A D', 'Steer. In a drift: in for more angle, away to straighten'], ['Space', 'Handbrake: tap and steer to start a drift'], ['S', 'Brake. Tap it while turning in to kick the tail out'], ['Esc', 'Pause'], ['R', 'Restart']];
+const CAR_PAD = 'Controller: right trigger throttle, left trigger brakes, A handbrake.';
 const SLIDERS: [keyof SettingsValues, string, string, number, number][] = [
   ['blur', 'Speed blur and streaks', 'Motion', 0, 1.3], ['shake', 'Camera shake', 'Motion', 0, 1.5], ['roll', 'Camera lean', 'Motion', 0, 1.5], ['fov', 'View widening', 'Motion', 0, 1.3],
   ['master', 'Overall', 'Sound', 0, 1], ['effects', 'Wind and board', 'Sound', 0, 1], ['music', 'Music', 'Sound', 0, 1],
@@ -31,6 +35,12 @@ const HINTS: [number, number, string][] = [
   [3420, 3570, 'Hairpins: drift early. <kbd>S</kbd> while drifting turns tighter'],
 ];
 
+const CAR_HINTS: [number, number, string][] = [
+  [2, 60, 'Hold <kbd>W</kbd> for throttle'], [75, 175, 'Steer with <kbd>A</kbd> <kbd>D</kbd>'],
+  [300, 440, 'Tap <kbd>Space</kbd> and steer into the bend, then stay on <kbd>W</kbd>'], [560, 720, 'Steer away from the bend to straighten up and boost out'],
+  [3420, 3570, 'Hairpins: brake, then throw it sideways early'],
+];
+
 export function createUi(parent: HTMLElement, road: RoadQuery, settings: Settings, act: UiActions): Ui {
   const el = document.createElement('div'); el.className = 'ui'; parent.appendChild(el);
   el.innerHTML = `
@@ -40,9 +50,10 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
     <div class="pops" aria-live="polite"></div><div class="hint"></div>
     <div class="speed"><b>0</b> km/h<div class="gauge"><i></i></div></div>
   </div>
-  <section class="menu title" hidden><h1>Downhill</h1><p class="best"></p>
+  <section class="menu title" hidden><h1>Downhill Racer</h1>
+    <div class="pick" role="group" aria-label="Vehicle"><button data-ride="board">Longboard</button><button data-ride="86">86</button></div><p class="best"></p>
     <nav><button data-do="start">Ride</button><button data-do="settings">Settings</button></nav>
-    <dl>${KEYS.map(([k, t]) => `<dt>${k.split(' ').map((x) => `<kbd>${x}</kbd>`).join(' ')}</dt><dd>${t}</dd>`).join('')}</dl><p class="quiet">${PAD}</p></section>
+    <dl></dl><p class="quiet"></p></section>
   <section class="menu pause" hidden><h2>Paused</h2>
     <nav><button data-do="resume">Carry on</button><button data-do="restart">Restart</button><button data-do="settings">Settings</button><button data-do="title">Quit to title</button></nav></section>
   <section class="menu settings" hidden><h2>Settings</h2><div class="sliders"></div>
@@ -51,7 +62,7 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
     <nav class="row"><button data-do="start">Ride again</button><button data-do="settings">Settings</button><button data-do="title">Title</button></nav></section>`;
   const $ = <T extends HTMLElement = HTMLElement>(q: string) => el.querySelector<T>(q)!;
   const speed = $('.speed b'), gauge = $('.gauge i'), section = $('.section'), time = $('.time'), split = $('.split'), rival = $('.rival'), points = $('.points b'), times = $('.points span'), pops = $('.pops'), hint = $('.hint'), hud = $('.hud');
-  let screen: Screen = 'ride', best: Best | null = null, hinted = -1, splitAt = -9, wasPoints = '', wasTime = '', wasRival = '';
+  let hints = HINTS, screen: Screen = 'ride', best: Best | null = null, hinted = -1, splitAt = -9, wasPoints = '', wasTime = '', wasRival = '';
 
   // ---- Settings ----
   const sliders = new Map<keyof SettingsValues, HTMLInputElement>();
@@ -74,7 +85,7 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
   // ---- Menus ----
   el.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button'); if (!b) return;
-    if (b.dataset.set) motion(b.dataset.set === 'full' ? DEFAULTS : COMFORT); else act[b.dataset.do as keyof UiActions]();
+    if (b.dataset.ride) act.pick(b.dataset.ride as Vehicle); else if (b.dataset.set) motion(b.dataset.set === 'full' ? DEFAULTS : COMFORT); else act[b.dataset.do as Exclude<keyof UiActions, 'pick'>]();
   });
   const open = () => (screen === 'ride' ? null : el.querySelector<HTMLElement>(`.menu.${screen}`));
   const move = (by: number) => {
@@ -103,6 +114,12 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
       const f = open()?.querySelector<HTMLElement>(s === 'settings' ? 'input' : 'nav button'); if (f) f.focus(); else (document.activeElement as HTMLElement | null)?.blur();
     },
     best(b, ghost) { best = b; $('.results [data-do=start]').textContent = ghost && settings.values.ghost > 0 ? 'Race your ghost' : 'Ride again'; $('.best').textContent = b ? `Best time ${clock(b.time)}   Best score ${Math.round(b.score).toLocaleString('en')}` : ''; },
+    vehicle(v) {
+      const car = v === '86'; hints = car ? CAR_HINTS : HINTS; hinted = -1;
+      $('.title dl').innerHTML = (car ? CAR_KEYS : KEYS).map(([k, t]) => `<dt>${k.split(' ').map((x) => `<kbd>${x}</kbd>`).join(' ')}</dt><dd>${t}</dd>`).join('');
+      $('.title .quiet').textContent = car ? CAR_PAD : PAD; $('.title [data-do=start]').textContent = car ? 'Drive' : 'Ride';
+      for (const b of el.querySelectorAll<HTMLElement>('[data-ride]')) b.setAttribute('aria-pressed', String(b.dataset.ride === v));
+    },
     rival(gap) {
       const t = gap === null ? '' : `Ghost ${Math.abs(gap) < 0.05 ? '' : gap < 0 ? '−' : '+'}${Math.abs(gap).toFixed(1)}`;
       if (t === wasRival) return; rival.textContent = wasRival = t; rival.className = `rival ${Math.abs(gap ?? 0) < 0.05 ? '' : gap! < 0 ? 'up' : 'down'}`;
@@ -141,8 +158,8 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
         case 'section': { const was = wasRival ? undefined : best?.splits[e.index - 1]; if (was !== undefined) { const d = ride.time - was; split.textContent = gap(d); split.className = `split ${d <= 0 ? 'up' : 'down'}`; splitAt = now; } } break;
       }
       if (now - splitAt > 4 && split.textContent) split.textContent = '';
-      const h = best || ride.mode !== 'riding' ? -1 : HINTS.findIndex(([a, z]) => ride.s >= a && ride.s < z);
-      if (h !== hinted) { hinted = h; if (h >= 0) hint.innerHTML = HINTS[h][2]; hint.classList.toggle('on', h >= 0); }
+      const h = best || ride.mode !== 'riding' ? -1 : hints.findIndex(([a, z]) => ride.s >= a && ride.s < z);
+      if (h !== hinted) { hinted = h; if (h >= 0) hint.innerHTML = hints[h][2]; hint.classList.toggle('on', h >= 0); }
     },
     reset() { pops.replaceChildren(); split.textContent = ''; splitAt = -9; },
     dispose() { removeEventListener('keydown', onKey); unwatch(); el.remove(); },

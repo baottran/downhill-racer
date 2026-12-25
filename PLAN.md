@@ -1,4 +1,4 @@
-# Downhill: plan
+# Downhill Racer: plan
 
 A free-ride downhill skateboarding game for the desktop browser. One long Nordic
 descent at dusk, from snowy summit to fjord, where the reward is holding speed cleanly.
@@ -158,6 +158,15 @@ Graphics quality: Low, Medium, High (`QUALITY` in `src/core/settings.ts`). Sourc
 A second drawing style over the same snowy dusk: ink outlines, two flat tones on the rider, painted scenery, sunbeams, comic speed lines
 (`src/render/cartoon.ts`). Switched in Settings and on by default while the user tests it (`cartoon` in `src/core/settings.ts`).
 `&look=real|cartoon` picks one for screenshots and timing. Materials that should not be outlined write 0 as the fourth velocity value.
+
+## The 86 (started 2026-12-24)
+
+A second vehicle, picked in the start menu (`vehicle` in settings, `&drive=86` for tools), with its own records and ghost (`fjord.86`).
+
+- **Physics:** `src/ride/car.ts` writes the same `RideState` as the board: `tuck` is the throttle, `slideAngle` the drift angle, `multiplier` the combo.
+  Balanced drifting: a tap of the handbrake (or brake while turning in) starts it, throttle keeps it, steering sets the angle. It never spins.
+- **Model:** `src/car/body.ts`, built in code from the user's pictures. Turn `LETTERING` off before the game goes online: the badges and door text are not ours.
+- **Still to do:** tyre smoke, skid marks, sparks, engine and tyre sound (it uses the board's sounds for now), headlight glow on the road.
 
 ## Build phases and subagents
 

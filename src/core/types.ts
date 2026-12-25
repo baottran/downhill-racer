@@ -141,6 +141,8 @@ export interface RideSim {
 
 export type ResetReason = 'start' | 'restart' | 'teleport' | 'respawn';
 
+export type Vehicle = 'board' | '86';
+
 export interface FrameInfo {
   /** Rendered frame time in seconds, and total running time. */
   dt: number;
@@ -150,6 +152,8 @@ export interface FrameInfo {
   /** Everything that happened since the last rendered frame. */
   events: readonly TimedEvent[];
   paused: boolean;
+  /** What is being ridden. Left out: the board. */
+  vehicle?: Vehicle;
 }
 
 /** Every visible or audible part of the game. */
