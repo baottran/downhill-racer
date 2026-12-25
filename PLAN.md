@@ -246,6 +246,7 @@ Alpine tunnel and Sierra golden-hour roads, traffic, endless mode, mobile.
 
 Hawk Hill to San Francisco at sunset, 6.2 km: Redwoods, Hawk Hill, Headlands, Switchbacks, then out onto the Golden Gate Bridge, with the finish line half way over (`road.finish`). Works with both vehicles, each with its own best run and ghost (`bay.mid`, `bay.mid.86`).
 
+- Best times: `src/core/scoreboard.ts` keeps, for each racer on each track, the ten fastest runs and the fastest time through each area, with dates. Areas count even if the run is abandoned.
 - Things to spot (`src/life`, both tracks; places in `places.ts`): cows on the headlands, hikers in the redwoods, a snowman and a waving local on the fjord. Drawn only while near.
 - Waterfall: `src/bay/falls.ts`, on the outside of the bend at 418 m. It keeps its own clearing in the trees.
 - Bridge finish: a second after the line `src/speed/camera.ts` swings round the rider; fireworks are `src/bay/fireworks.ts`, timed by `src/core/show.ts`, which the sound shares. Results wait 9 s, or Space.

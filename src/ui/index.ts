@@ -1,13 +1,15 @@
 // Everything written on the screen: riding display, title, pause, settings and results.
 import type { FrameInfo, RoadQuery, System, Vehicle } from '../core/types.ts';
 import { COMFORT, DEFAULTS, QUALITY, quality, type Settings, type SettingsValues } from '../core/settings.ts';
+import { areaNames } from '../core/road.ts';
+import { when, type BoardData } from '../core/scoreboard.ts';
 import { track, TRACKS, type TrackId } from '../core/track.ts';
 import { clock, gap, type Best, type RunResult, type Verdict } from '../core/run-log.ts';
 import type { MenuInput } from '../core/input.ts';
 import './style.css';
 
-export type Screen = 'ride' | 'title' | 'pause' | 'settings' | 'results';
-export interface UiActions { start(): void; resume(): void; restart(): void; title(): void; settings(): void; back(): void; pick(v: Vehicle): void; go(t: TrackId): void }
+export type Screen = 'ride' | 'title' | 'pause' | 'settings' | 'results' | 'scores';
+export interface UiActions { start(): void; resume(): void; restart(): void; title(): void; settings(): void; back(): void; scores(): void; board(t: TrackId, v: Vehicle): BoardData; pick(v: Vehicle): void; go(t: TrackId): void }
 export interface Ui extends System {
   show(screen: Screen): void;
   results(r: RunResult, v: Verdict | null): void;
@@ -56,14 +58,17 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
   <section class="menu title" hidden><h1>Downhill Racer</h1>
     <div class="pick" role="group" aria-label="Track">${Object.values(TRACKS).map((t) => `<button data-track="${t.id}" aria-pressed="${t === track}" title="${t.place}">${t.name}</button>`).join('')}</div>
     <div class="pick" role="group" aria-label="Vehicle"><button data-ride="board">Longboard</button><button data-ride="86">AE86</button></div><p class="best"></p>
-    <nav><button data-do="start">Ride</button><button data-do="settings">Settings</button></nav>
+    <nav><button data-do="start">Ride</button><button data-do="scores">Best times</button><button data-do="settings">Settings</button></nav>
     <dl></dl><p class="quiet"></p></section>
   <section class="menu pause" hidden><h2>Paused</h2>
     <nav><button data-do="resume">Carry on</button><button data-do="restart">Restart</button><button data-do="settings">Settings</button><button data-do="title">Quit to title</button></nav></section>
   <section class="menu settings" hidden><h2>Settings</h2><div class="sliders"></div>
     <nav class="row"><button data-set="full">Full effects</button><button data-set="comfort">Reduced motion</button><button data-do="back">Done</button></nav></section>
   <section class="menu results" hidden><h2>Finished</h2><div class="sheet"></div>
-    <nav class="row"><button data-do="start">Ride again</button><button data-do="settings">Settings</button><button data-do="title">Title</button></nav></section>`;
+    <nav class="row"><button data-do="start">Ride again</button><button data-do="scores">Best times</button><button data-do="settings">Settings</button><button data-do="title">Title</button></nav></section>
+  <section class="menu scores" hidden><h2>Best times</h2>
+    <div class="pick" role="group" aria-label="Track">${Object.values(TRACKS).map((t) => `<button data-scores="${t.id}">${t.name}</button>`).join('')}</div>
+    <div class="tables"></div><nav class="row"><button data-do="back">Done</button></nav></section>`;
   const $ = <T extends HTMLElement = HTMLElement>(q: string) => el.querySelector<T>(q)!;
   const speed = $('.speed b'), gauge = $('.gauge i'), section = $('.section'), time = $('.time'), split = $('.split'), rival = $('.rival'), points = $('.points b'), times = $('.points span'), pops = $('.pops'), hint = $('.hint'), hud = $('.hud');
   let hints = HINTS, screen: Screen = 'ride', best: Best | null = null, hinted = -1, splitAt = -9, wasPoints = '', wasTime = '', wasRival = '';
@@ -86,10 +91,22 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
   const unwatch = settings.watch((v) => { tick.checked = v.ghost > 0; drawnBox.checked = v.cartoon > 0; for (const [k, i] of sliders) { i.value = String(v[k]); (i.nextElementSibling as HTMLOutputElement).value = k === 'quality' ? quality(v).name : `${Math.round(v[k] * 100)}%`; } });
   const MOTION = ['blur', 'shake', 'roll', 'fov'] as const, motion = (v: Partial<SettingsValues>) => settings.set(Object.fromEntries(MOTION.map((k) => [k, v[k] ?? DEFAULTS[k]])));
 
+  // ---- Best times ----
+  const RACERS: [Vehicle, string][] = [['board', 'Longboard'], ['86', 'AE86']];
+  function scores(id: TrackId): void {
+    const boards = RACERS.map(([v]) => act.board(id, v)), now = Date.now(), newest = Math.max(1, ...boards.flatMap((b) => [...b.runs, ...b.areas].map((e) => e?.at ?? 0)));
+    const cell = (e: { time: number; at: number } | null | undefined, rival: { time: number } | null | undefined) => e ? `<td class="${rival && e.time < rival.time ? 'ahead' : ''}"><b>${clock(e.time)}</b><small${now - e.at < 9e5 && e.at === newest ? ' class="fresh"' : ''}>${when(e.at, now)}</small></td>` : '<td class="none">No time yet</td>';
+    const row = (name: string, pick: (b: BoardData) => { time: number; at: number } | null | undefined, kind = '') => `<tr class="${kind}"><th scope="row">${name}</th>${boards.map((b, i) => cell(pick(b), pick(boards[1 - i]))).join('')}</tr>`;
+    const heads = RACERS.map(([, n]) => `<th scope="col">${n}</th>`).join(''), most = Math.min(5, Math.max(...boards.map((b) => b.runs.length)));
+    $('.tables').innerHTML = `<table><thead><tr><th scope="col">Area</th>${heads}</tr></thead><tbody>${row('Full run', (b) => b.runs[0], 'full')}${areaNames(id).map((n, i) => row(n, (b) => b.areas[i])).join('')}</tbody></table>
+      <table><thead><tr><th scope="col">Top runs</th>${heads}</tr></thead><tbody>${most ? Array.from({ length: most }, (_, i) => `<tr><th scope="row">${i + 1}</th>${boards.map((b) => { const e = b.runs[i]; return e ? `<td><b>${clock(e.time)}</b><small>${when(e.at, now)}</small></td>` : '<td class="none"></td>'; }).join('')}</tr>`).join('') : '<tr><td class="none" colspan="3">Finish a run and it will show up here</td></tr>'}</tbody></table>`;
+    for (const b of el.querySelectorAll<HTMLElement>('[data-scores]')) b.setAttribute('aria-pressed', String(b.dataset.scores === id));
+  }
+
   // ---- Menus ----
   el.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button'); if (!b) return;
-    if (b.dataset.track) act.go(b.dataset.track as TrackId); else if (b.dataset.ride) act.pick(b.dataset.ride as Vehicle); else if (b.dataset.set) motion(b.dataset.set === 'full' ? DEFAULTS : COMFORT); else act[b.dataset.do as Exclude<keyof UiActions, 'pick' | 'go'>]();
+    if (b.dataset.scores) scores(b.dataset.scores as TrackId); else if (b.dataset.track) act.go(b.dataset.track as TrackId); else if (b.dataset.ride) act.pick(b.dataset.ride as Vehicle); else if (b.dataset.set) motion(b.dataset.set === 'full' ? DEFAULTS : COMFORT); else act[b.dataset.do as Exclude<keyof UiActions, 'pick' | 'go' | 'board'>]();
   });
   const open = () => (screen === 'ride' ? null : el.querySelector<HTMLElement>(`.menu.${screen}`));
   const move = (by: number) => {
@@ -113,6 +130,7 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
 
   return {
     show(s) {
+      if (s === 'scores') scores(track.id);
       screen = s; hud.hidden = s !== 'ride' && s !== 'pause'; el.classList.toggle('dim', s !== 'ride');
       for (const m of el.querySelectorAll<HTMLElement>('.menu')) m.hidden = !m.classList.contains(s);
       const f = open()?.querySelector<HTMLElement>(s === 'settings' ? 'input' : 'nav button'); if (f) f.focus(); else (document.activeElement as HTMLElement | null)?.blur();

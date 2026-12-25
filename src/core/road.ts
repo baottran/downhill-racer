@@ -42,6 +42,9 @@ const DESIGNS: Record<TrackId, { sections: SectionDef[]; end: number; from: [num
   bay: { sections: BAY, end: 24, from: [3200, 200], hair: 'switchbacks', tight: [30, 90] },
 };
 
+/** The names of each track's areas, in order, without building the road. */
+export const areaNames = (id: TrackId): string[] => DESIGNS[id].sections.map((q) => q.name);
+
 export const HALF_WIDTH = 3.6;
 /** From the centre line to the barrier on the bridge: wider than the road, for arriving fast. */
 const BRIDGE_EDGE = 6.4;

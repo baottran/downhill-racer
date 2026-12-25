@@ -4,6 +4,7 @@ import { Settings } from './core/settings.ts';
 import { Input } from './core/input.ts';
 import { EventQueue } from './core/events.ts';
 import { Records, RunLog } from './core/run-log.ts';
+import { Scoreboard } from './core/scoreboard.ts';
 import { Ghost, GhostRecorder } from './core/ghost.ts';
 import { Replay } from './core/replay.ts';
 import { blendState, copyState, createRideState } from './core/ride-state.ts';
@@ -18,7 +19,7 @@ import { createCar } from './car/index.ts';
 import { loadSurfaces } from './render/surfaces.ts';
 import { loadTerrain } from './landscape/terrain.ts';
 import { createLandscape } from './landscape/index.ts';
-import { track } from './core/track.ts';
+import { track, TRACKS, type TrackId } from './core/track.ts';
 import { createCorridor } from './corridor/index.ts';
 import { createCamera } from './speed/camera.ts';
 import { createTrails } from './speed/trails.ts';
@@ -48,9 +49,13 @@ async function start() {
   // Each vehicle has its own physics, scripted driver, records and ghost.
   const garage = { board: { sim: createRideSim(road), pilot: autopilot, records: new Records(track.key) }, '86': { sim: createCarSim(road), pilot: carPilot, records: new Records(`${track.key}.86`) } };
   let vehicle: Vehicle = (q.get('drive') ?? (settings.values.vehicle ? '86' : 'board')) === '86' ? '86' : 'board', { sim, pilot, records } = garage[vehicle];
+  // One scoreboard for each racer on each track, read when first asked for.
+  const boards = new Map<string, Scoreboard>(), scores = (id: TrackId, v: Vehicle) => { const k = TRACKS[id].key + (v === '86' ? '.86' : ''); let b = boards.get(k); if (!b) boards.set(k, b = new Scoreboard(k)); return b; };
+  for (const v of ['board', '86'] as const) scores(track.id, v); // before a new best is saved, so an older one is carried over
   const ui = createUi(app, road, settings, {
     start: () => { show('ride'); jump(startS, startV, 'start'); }, resume: () => show('ride'), restart: () => { show('ride'); jump(startS, startV, 'restart'); },
     title: () => { show('title'); jump(DEMO, 30, 'teleport'); }, settings: () => { from = screen; show('settings'); }, back: () => show(from),
+    scores: () => { from = screen; show('scores'); }, board: (id, v) => scores(id, v).refresh(),
     // Another track is another page load: everything on it is built while loading.
     go: (t) => { if (t === track.id) return; settings.set({ track: +(t === 'bay') }); const u = new URL(location.href); u.searchParams.delete('track'); if (u.href === location.href) location.reload(); else location.replace(u); },
     pick: (v) => { if (v === vehicle) return; settings.set({ vehicle: +(v === '86') }); board(v); jump(DEMO, 30, 'teleport'); },
@@ -94,7 +99,7 @@ async function start() {
   }
   /** Space, or A on a pad, pressed afresh during the show. */
   const skipped = () => { const held = input.state.slide; if (!held) let_go = true; return outro > 2 && done > 1 && held && let_go; };
-  const demoing = () => screen === 'title' || (screen === 'settings' && from === 'title');
+  const demoing = () => screen === 'title' || ((screen === 'settings' || screen === 'scores') && from === 'title');
   /** Opens a screen. The world keeps moving behind the title and the results; it stands still behind the rest. */
   function show(next: Screen) {
     screen = next; paused = next === 'pause' || (next === 'settings' && from === 'pause');
@@ -104,14 +109,14 @@ async function start() {
   addEventListener('resize', size); size();
   input.on((a) => {
     if (a === 'restart' && (screen === 'ride' || screen === 'pause' || screen === 'results')) { show('ride'); jump(startS, startV, 'restart'); }
-    if (a === 'pause') { if (screen === 'ride' && !done) show('pause'); else if (screen === 'pause') show('ride'); else if (screen === 'settings') show(from); }
+    if (a === 'pause') { if (screen === 'ride' && !done) show('pause'); else if (screen === 'pause') show('ride'); else if (screen === 'settings' || screen === 'scores') show(from); }
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden && screen === 'ride' && !useAuto && !done) show('pause'); });
 
   function frame(dt: number) {
     let events = queue.drain();
     const demo = demoing();
-    if (!input.riding) { const m = input.menu(); if (m.back && (screen === 'pause' || screen === 'settings')) show(screen === 'pause' ? 'ride' : from); else ui.menu(m); }
+    if (!input.riding) { const m = input.menu(); if (m.back && (screen === 'pause' || screen === 'settings' || screen === 'scores')) show(screen === 'pause' ? 'ride' : from); else ui.menu(m); }
     if (!paused) {
       time += dt;
       if (replay) {
@@ -129,6 +134,10 @@ async function start() {
         if (demo) { if (sim.state.mode === 'finished') jump(DEMO, 30, 'teleport'); events = []; }
         else {
           log.add(draw, events, dt * rate);
+          if (keep) for (const e of events) if (e.type === 'section' || e.type === 'finish') { // areas count even if the run is given up later
+            const { splits } = log.result, i = e.type === 'section' ? e.index - 1 : splits.length - 1, b = scores(track.id, vehicle), now = Date.now();
+            b.area(i, splits[i] - (i ? splits[i - 1] : 0), now); if (e.type === 'finish') b.run(e.time, e.score, now);
+          }
           // Let the rider roll out under the finish gate before the results come up.
           if (sim.state.mode === 'finished' && screen === 'ride' && ((done += dt) > outro || skipped())) { ui.results(log.result, keep ? records.offer(log.result, recorder.data) : null); ui.best(records.best, !!records.ghost); show('results'); }
         }
