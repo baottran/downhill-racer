@@ -1,13 +1,14 @@
 // The longboard: deck, trucks and wheels in one skinned mesh, so it is a single draw.
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { track } from '../core/track.ts';
 import { flatPaint } from '../render/cartoon.ts';
 import type { Vec3 } from '../core/types.ts';
 
 /** Metres. Nose is towards -z. `top` is where the shoes stand. */
 export const DECK = { length: 0.99, half: 0.122, top: 0.118, wheel: 0.037, axle: 0.335, track: 0.098 };
 const PARTS = ['deck', 'truckFront', 'truckBack', 'wheelFL', 'wheelFR', 'wheelBL', 'wheelBR'] as const;
-const GRIP = [0.018, 0.018, 0.02], WOOD = [0.42, 0.22, 0.085], UNDER = [0.46, 0.13, 0.03], METAL = [0.36, 0.37, 0.39], URETHANE = [0.70, 0.62, 0.42], CORE = [0.05, 0.05, 0.06];
+const GRIP = [0.018, 0.018, 0.02], WOOD = [0.42, 0.22, 0.085], UNDER = [0.46, 0.13, 0.03], METAL = [0.36, 0.37, 0.39], URETHANE = track.snow ? [0.70, 0.62, 0.42] : [0.80, 0.115, 0.022], CORE = [0.05, 0.05, 0.06];
 
 function deck(): THREE.BufferGeometry {
   const L = DECK.length / 2, nz = 44, nx = 10, pos: number[] = [], col: number[] = [], rough: number[] = [], index: number[] = [];

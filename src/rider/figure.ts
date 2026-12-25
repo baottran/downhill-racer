@@ -1,6 +1,8 @@
-// The suited figure: jacket, trousers, helmet, gloves and shoes, generated in the rest pose and skinned to the rig.
+// The figure: clothes, helmet, gloves and shoes, generated in the rest pose and skinned to the rig.
+// Winter jacket and visor on the fjord; T-shirt, bare arms and sunglasses on the coast.
 import * as THREE from 'three/webgpu';
 import { attribute, float, mix, mx_noise_float, normalGeometry, normalViewGeometry as normalView, positionGeometry, positionView, smoothstep as ramp, vec3, output, vec4 } from 'three/tsl';
+import { track } from '../core/track.ts';
 import { cartoon, celShade, flatPaint } from '../render/cartoon.ts';
 import { scanAll } from '../render/surfaces.ts';
 import { clamp, noise3, smoothstep } from '../core/noise.ts';
@@ -12,8 +14,11 @@ type N = any;
 type Weights = [BoneName, number][];
 interface Part { name: string; sdf: Sdf; box: Box; h: number; skin(x: number, y: number, z: number): Weights; paint(x: number, y: number, z: number, n: number[]): [number, number, number, number] }
 
+const SUMMER = !track.snow;
 /** Linear colours. */
-const JACKET = [0.60, 0.555, 0.44], JACKET_DARK = [0.235, 0.215, 0.175], TROUSERS = [0.022, 0.028, 0.045], YELLOW = [0.86, 0.40, 0.028], BLACK = [0.012, 0.013, 0.016];
+const JACKET = SUMMER ? [0.020, 0.021, 0.025] : [0.60, 0.555, 0.44], JACKET_DARK = SUMMER ? [0.008, 0.008, 0.010] : [0.235, 0.215, 0.175], TROUSERS = SUMMER ? [0.36, 0.315, 0.245] : [0.022, 0.028, 0.045], TROUSERS_DARK = SUMMER ? [0.17, 0.145, 0.11] : [0.006, 0.008, 0.014], SHELL = SUMMER ? [0.66, 0.065, 0.050] : [0.86, 0.40, 0.028];
+const SKIN = [0.50, 0.265, 0.165], HAIR = [0.022, 0.014, 0.010], LIME = [0.62, 0.72, 0.03], LENS = [0.03, 0.10, 0.13], PACK = [0.025, 0.085, 0.36], GREEN = [0.018, 0.17, 0.085], WHITE = [0.70, 0.69, 0.65];
+const BLACK = [0.012, 0.013, 0.016];
 const LINING = [0.010, 0.012, 0.02];
 const mix3 = (a: number[], b: number[], t: number): [number, number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
@@ -27,23 +32,24 @@ function along(j: Joints, a: BoneName, b: BoneName) {
 
 function parts(j: Joints): Part[] {
   const A = (n: BoneName) => j[n].toArray();
-  // ---- Jacket: loose, blousing over a snug hem ----
+  // ---- Jacket: loose, blousing over a snug hem. In summer the same cut, slimmer and short-sleeved ----
+  const SLIM = SUMMER ? 0.95 : 1;
   const halfW = curve([[0.78, 0.190], [0.84, 0.186], [0.878, 0.186], [0.918, 0.206], [1.03, 0.194], [1.16, 0.196], [1.3, 0.212], [1.39, 0.204], [1.45, 0.150], [1.5, 0.088], [1.6, 0.07]]);
   const halfD = curve([[0.78, 0.156], [0.84, 0.152], [0.878, 0.152], [0.918, 0.170], [1.03, 0.148], [1.16, 0.142], [1.3, 0.150], [1.39, 0.134], [1.45, 0.106], [1.5, 0.084], [1.6, 0.07]]);
   const midZ = curve([[0.80, -0.022], [0.93, -0.016], [1.03, -0.002], [1.25, 0.006], [1.4, -0.018], [1.6, -0.012]]);
   const trunk: Sdf = (x, y, z) => {
-    const w = halfW(y), d = halfD(y), zz = z - midZ(y), a = Math.pow(Math.pow(Math.abs(x) / w, 2.35) + Math.pow(Math.abs(zz) / d, 2.35), 1 / 2.35);
+    const w = halfW(y) * SLIM, d = halfD(y) * SLIM, zz = z - midZ(y), a = Math.pow(Math.pow(Math.abs(x) / w, 2.35) + Math.pow(Math.abs(zz) / d, 2.35), 1 / 2.35);
     return (a - 1) * Math.min(w, d) * 0.92;
   };
   const torso: Sdf = (x, y, z) => smax(trunk(x, y, z), smax(0.842 - y, y - 1.475, 0.02), 0.018);
   const armPos = { L: along(j, 'LeftArm', 'LeftHand'), R: along(j, 'RightArm', 'RightHand') };
-  const armLine = (m: number) => (m > 0 ? armPos.L : armPos.R), LA = 0.555, EL = 0.292;
-  const sleeveR = curve([[-0.05, 0.084], [0.03, 0.084], [0.13, 0.074], [0.26, 0.066], [0.33, 0.066], [0.45, 0.056], [0.505, 0.054], [0.53, 0.043], [0.56, 0.041]]);
+  const armLine = (m: number) => (m > 0 ? armPos.L : armPos.R), LA = 0.555, EL = 0.292, END = SUMMER ? 0.225 : LA;
+  const sleeveR = SUMMER ? curve([[-0.05, 0.080], [0.03, 0.081], [0.13, 0.074], [0.2, 0.072], [0.24, 0.074]]) : curve([[-0.05, 0.084], [0.03, 0.084], [0.13, 0.074], [0.26, 0.066], [0.33, 0.066], [0.45, 0.056], [0.505, 0.054], [0.53, 0.043], [0.56, 0.041]]);
   const c = [A('LeftArm'), A('LeftHand')], u = c[1].map((v, i) => (v - c[0][i]) / LA);
   // Work on the character's left and mirror, but fold each side differently.
   const sleeve = (x: number, y: number, z: number) => {
     const ax = Math.abs(x), t = (ax - c[0][0]) * u[0] + (y - c[0][1]) * u[1] + (z - c[0][2]) * u[2], q = clamp(t, -0.02, LA);
-    return Math.max(Math.hypot(ax - c[0][0] - u[0] * q, y - c[0][1] - u[1] * q, z - c[0][2] - u[2] * q) - sleeveR(t), t - LA + 0.002);
+    return Math.max(Math.hypot(ax - c[0][0] - u[0] * q, y - c[0][1] - u[1] * q, z - c[0][2] - u[2] * q) - sleeveR(t), t - END + 0.002);
   };
   const sleeveFold = (x: number, y: number, z: number) => {
     const t = armLine(Math.sign(x) || 1)(x, y, z), side = x > 0 ? 3.1 : 8.7;
@@ -59,10 +65,10 @@ function parts(j: Joints): Part[] {
   };
   const collar: Sdf = (x, y, z) => {
     const zz = z + 0.012 - (y - 1.5) * 0.18, r = Math.hypot(x / 1.0, zz / 0.98), wall = Math.abs(r - (0.083 - (y - 1.5) * 0.09)) - 0.0105;
-    return smax(wall, Math.max(1.435 - y, y - (1.548 - zz * 0.16)), 0.012);
+    return smax(wall, Math.max(1.435 - y, y - (SUMMER ? 1.496 - zz * 0.25 : 1.548 - zz * 0.16)), 0.012);
   };
   /** Hollow under the hem, filled by the trousers. */
-  const dome: Sdf = (x, y, z) => ellipsoid(x, y - 0.80, z + 0.022, 0.178, 0.17, 0.144);
+  const dome: Sdf = (x, y, z) => ellipsoid(x, y - 0.80, z + 0.022, 0.178 * SLIM, 0.17, 0.144 * SLIM);
   const jacketBase: Sdf = (x, y, z) => smin(torso(x, y, z), sleeve(x, y, z), 0.055);
   const jacket: Sdf = (x, y, z) => {
     const b = jacketBase(x, y, z); if (b > 0.06) return b - 0.012;
@@ -104,12 +110,22 @@ function parts(j: Joints): Part[] {
     return [...spine(x, y, z).map(([n, k]) => [n, k * (1 - w)] as [BoneName, number]), ...arm.map(([n, k]) => [n, k * w] as [BoneName, number])];
   };
 
+  // ---- Bare arms ----
+  const armR = curve([[0.08, 0.044], [0.18, 0.047], [0.265, 0.039], [0.3, 0.0385], [0.35, 0.042], [0.44, 0.035], [0.52, 0.0275], [0.58, 0.029]]);
+  const arm: Sdf = (x, y, z) => {
+    const ax = Math.abs(x), t = (ax - c[0][0]) * u[0] + (y - c[0][1]) * u[1] + (z - c[0][2]) * u[2];
+    return smax(Math.hypot(ax - c[0][0] - u[0] * t, y - c[0][1] - u[1] * t, (z - c[0][2] - u[2] * t) * (1 + 0.14 * smoothstep(0.42, 0.52, t) * -1)) - armR(t), Math.max(0.09 - t, t - 0.585), 0.01);
+  };
+  const armSkin = (x: number, y: number, z: number): Weights => { const S = x > 0 ? 'Left' : 'Right', t = armLine(x || 1)(x, y, z); return t < 0.17 ? hinge(t - 0.035, 0.1, `${S}Shoulder`, `${S}ArmHalf`, `${S}Arm`) : hinge(t - EL, 0.085, `${S}Arm`, `${S}ForeArmHalf`, `${S}ForeArm`); };
+  /** Hip pack on the small of the back, on a belt. Moves with the shirt. */
+  const pack: Sdf = (x, y, z) => smin(smax(trunk(x, y, z) - 0.008, Math.abs(y - 0.945 - x * 0.06) - 0.013, 0.006), roundBox(x - 0.03, y - 0.945, z + 0.182, 0.098, 0.047, 0.036, 0.03), 0.01);
+
   // ---- Trousers ----
   const legR = curve([[-0.55, 0.062], [-0.415, 0.071], [-0.385, 0.069], [-0.3, 0.064], [-0.16, 0.071], [0, 0.074], [0.12, 0.081], [0.3, 0.094], [0.36, 0.09], [0.44, 0.07]]);
   const UL = A('LeftUpLeg'), KN = A('LeftLeg'), AN = [j.LeftFoot.x, 0.062, j.LeftFoot.z + 0.012];
   const leg = (x: number, y: number, z: number) => {
     const ax = Math.abs(x), k = y > KN[1] ? [KN, UL] : [AN, KN], t = clamp((y - k[0][1]) / (k[1][1] - k[0][1]), 0, 1.1);
-    const cx = k[0][0] + (k[1][0] - k[0][0]) * t, cz = k[0][2] + (k[1][2] - k[0][2]) * t - 0.014 * Math.exp(-(((y - 0.33) / 0.09) ** 2)), r = legR(y - KN[1]);
+    const cx = k[0][0] + (k[1][0] - k[0][0]) * t, cz = k[0][2] + (k[1][2] - k[0][2]) * t - 0.014 * Math.exp(-(((y - 0.33) / 0.09) ** 2)), r = legR(y - KN[1]) + (SUMMER ? 0.006 : 0);
     return smax(Math.hypot(ax - cx, (z - cz) * 0.96) - r, Math.max(0.058 - y, y - 0.98), 0.012);
   };
   const seat: Sdf = (x, y, z) => smin(ellipsoid(x, y - 0.905, z + 0.012, 0.172, 0.125, 0.134), ellipsoid(Math.abs(x) - 0.076, y - 0.856, z + 0.062, 0.092, 0.100, 0.092), 0.05);
@@ -140,13 +156,16 @@ function parts(j: Joints): Part[] {
   };
   const brim = (x: number, z: number) => 1.612 + 0.012 * smoothstep(0.0, -0.13, z) + 0.022 * smoothstep(0.0, 0.05, z);
   const slots: [number, number, number, number][] = [[0, 0.012, 0.075, 1], [0.047, 0.0115, 0.07, 1], [-0.047, 0.0115, 0.07, 1]];
+  /** Round holes of a skate helmet: directions out from the middle of the head. */
+  const holes = [[0.36, 0.86, 0.42], [0.42, 0.90, -0.10], [0.40, 0.72, -0.62], [0.36, 0.30, -0.90], [0.88, 0.55, 0.10], [0.80, 0.42, -0.48]].map((d) => new THREE.Vector3(...d).normalize().multiplyScalar(0.24));
   const shell: Sdf = (x, y, z) => {
     let d = shellOuter(x, y, z); if (d > 0.05) return d;
     d = smax(d, -(d + 0.017), 0.006);
     d = smax(d, brim(x, z) - y, 0.014);
     const px = Math.abs(x), front = smax(0.052 - z, y - (1.722 - px * 0.05), 0.03); // face opening
     d = smax(d, -front, 0.012);
-    for (const [cx, w, l] of slots) {
+    if (SUMMER) for (const q of holes) d = smax(d, -limb(Math.abs(x), y, z, [q.x * 0.35, HC[1] + q.y * 0.35, HC[2] + q.z * 0.35], [q.x, HC[1] + q.y, HC[2] + q.z], 0.0135, 0.0145), 0.006);
+    else for (const [cx, w, l] of slots) {
       // Long slots over the crown, and shorter ones at the back where the camera sees them.
       d = smax(d, -Math.max(roundBox(x - cx * 1.05, 0, z - 0.025, w, 1, l, w * 0.9), 1.75 - y), 0.007);
       d = smax(d, -Math.max(roundBox(x - cx * (1.15 + (y - 1.69) * 7), y - 1.70 - (cx ? 0 : 0.01), 0, w * 0.86, cx ? 0.045 : 0.052, 1, w * 0.8), z + 0.055), 0.006);
@@ -158,12 +177,19 @@ function parts(j: Joints): Part[] {
   const liner: Sdf = (x, y, z) => {
     let d = smax(ellipsoid(x, y - HC[1], z - HC[2], 0.108, 0.124, 0.134), 1.60 - y, 0.02);
     d = smin(d, ellipsoid(x, y - 1.615, z - 0.035, 0.072, 0.075, 0.084), 0.03);           // covered jaw
-    return smin(d, limb(x, y, z, [0, 1.45, -0.02], [0, 1.6, 0.0], 0.068, 0.062), 0.03);     // neck warmer
+    if (SUMMER) d = smin(d, ellipsoid(x, y - 1.578, z - 0.082, 0.034, 0.026, 0.034), 0.03); // chin
+    return smin(d, limb(x, y, z, [0, 1.45, -0.02], [0, 1.6, 0.0], SUMMER ? 0.058 : 0.068, SUMMER ? 0.056 : 0.062), 0.03);     // neck, or neck warmer
   };
   const visor: Sdf = (x, y, z) => {
     const o = ellipsoid(x, y - HC[1], z - HC[2] - 0.004, 0.1205, 0.137, 0.156);
     return smax(smax(o, 0.035 - z, 0.006), smax(1.607 + Math.abs(x) * 0.12 - y, y - 1.74, 0.01), 0.01);
   };
+  const face: Sdf = (x, y, z) => {
+    let d = smax(ellipsoid(x, y - HC[1], z - HC[2], 0.112, 0.137, 0.138), Math.max(0.02 - z, 1.58 - y, y - 1.745), 0.01);
+    return smin(d, limb(x, y, z, [0, 1.672, 0.136], [0, 1.636, 0.152], 0.010, 0.0145), 0.014); // nose
+  };
+  /** Wrap-round sunglasses, arms running back under the helmet. */
+  const shades: Sdf = (x, y, z) => { const o = ellipsoid(x, y - HC[1], z - HC[2] - 0.004, 0.1195, 0.15, 0.146), drop = 0.012 * Math.exp(-((x / 0.014) ** 2)); return smax(smax(o, -(o + 0.012), 0.003), Math.max(0.028 - z, Math.abs(y - 1.676) - (z > 0.075 ? 0.021 : 0.008) + drop), 0.005); };
   const headSkin = (): Weights => [['Head', 1]];
 
   // ---- Gloves ----
@@ -173,7 +199,7 @@ function parts(j: Joints): Part[] {
   const glove: Sdf = (x, y, z) => {
     const [a, p, s] = toHand(x, y, z); // a: towards the fingertips, p: out of the palm, s: towards the thumb
     let d = roundBox(a - 0.045, p, s, 0.05, 0.021, 0.047, 0.019);
-    d = smin(d, limb(a, p, s, [-0.045, 0, 0], [0.01, 0, 0], 0.044, 0.035), 0.02);              // gauntlet over the cuff
+    d = smin(d, limb(a, p, s, [-0.045, 0, 0], [0.01, 0, 0], SUMMER ? 0.036 : 0.044, SUMMER ? 0.033 : 0.035), 0.02);              // gauntlet over the cuff
     d = Math.max(d, -0.04 - a);
     let f = 1; for (const [fz, l] of fingers) {
       f = Math.min(f, limb(a, p, s, [0.086, -0.001, fz], [0.086 + l * 0.48, 0.006, fz * 1.12], 0.0125, 0.012));
@@ -208,24 +234,30 @@ function parts(j: Joints): Part[] {
   const both = (b: Box): [Box, Box] => [b, { min: [-b.max[0], b.min[1], b.min[2]], max: [-b.min[0], b.max[1], b.max[2]] }];
   const pair = (name: string, sdf: Sdf, box: Box, h: number, skin: Part['skin'], paint: Part['paint']): Part[] => both(box).map((b, i) => ({ name: name + i, sdf, box: b, h, skin, paint }));
   const flat = (c: number[], rough: number) => (): [number, number, number, number] => [c[0], c[1], c[2], rough];
+  const summer: Part[] = !SUMMER ? [] : [
+    ...pair('arm', arm, { min: [0.17, 0.98, -0.1], max: [0.66, 1.5, 0.1] }, 0.0165, armSkin, flat(SKIN, 0.6)),
+    { name: 'pack', sdf: pack, box: { min: [-0.22, 0.88, -0.25], max: [0.22, 1.01, 0.18] }, h: 0.0145, skin: spine, paint: (x, y, z) => (z > -0.165 ? [0.02, 0.02, 0.025, 0.8] : Math.abs(y - 0.962) < 0.005 && Math.abs(x - 0.03) < 0.075 ? [0.5, 0.5, 0.5, 0.5] : [PACK[0], PACK[1], PACK[2], 0.82]) },
+    { name: 'face', sdf: face, box: { min: [-0.13, 1.56, 0.0], max: [0.13, 1.76, 0.18] }, h: 0.013, skin: headSkin, paint: flat(SKIN, 0.6) },
+    { name: 'shades', sdf: shades, box: { min: [-0.13, 1.64, 0.02], max: [0.13, 1.71, 0.17] }, h: 0.0085, skin: headSkin, paint: (_x, y, z) => (z > 0.085 && Math.abs(y - 1.674) < 0.0135 ? [LENS[0], LENS[1], LENS[2], 0.12] : [LIME[0], LIME[1], LIME[2], 0.4]) },
+  ];
   return [
     { name: 'jacket', sdf: jacket, box: { min: [-0.68, 0.805, -0.22], max: [0.68, 1.57, 0.2] }, h: 0.0147, skin: jacketSkin,
       paint: (x, y, z, n) => {
         const s = sleeve(x, y, z), t = torso(x, y, z), w = clamp(0.5 + (t - s) / 0.05, 0, 1), fold = Math.min(1, -(sleeveFold(x, y, z) * w + torsoFold(x, y, z) * (1 - w)) / 0.011);
-        const at = armLine(x || 1)(x, y, z), band = (1 - w) * (1 - smoothstep(0.882, 0.888, y)) + w * smoothstep(0.516, 0.522, at);
+        const at = armLine(x || 1)(x, y, z), band = (1 - w) * (1 - smoothstep(0.882, 0.888, y)) + w * (SUMMER ? 0 : smoothstep(0.516, 0.522, at));
         const yoke = 0.10 * (1 - w) * (z < 0 ? 1 : 0) * smoothstep(1.34, 1.352, y - Math.abs(x) * 0.12);
         const col = mix3(mix3(JACKET, JACKET_DARK, clamp(fold, 0, 1) * 0.5 + yoke), JACKET_DARK, clamp(band, 0, 1) * 0.85);
-        return dome(x, y, z) < 0.006 && y < 0.99 ? [LINING[0], LINING[1], LINING[2], 0.95] : [...col, 0.82];
+        return (SUMMER && at > END - 0.006 && s > t - 0.4 && Math.abs(x) > 0.2 && arm(x, y, z) < 0.022) || (dome(x, y, z) < 0.006 && y < 0.99) ? [LINING[0], LINING[1], LINING[2], 0.95] : [...col, 0.82];
       } },
     { name: 'trousers', sdf: trousers, box: { min: [-0.27, 0.04, -0.17], max: [0.27, 1.02, 0.16] }, h: 0.0158, skin: legSkin,
-      paint: (x, y, z) => { const f = clamp(-trouserFold(x, y, z) / 0.012, 0, 1), side = Math.exp(-(((z - 0.004) / 0.006) ** 2)) * (Math.abs(x) > 0.12 ? 1 : 0); return [...mix3(TROUSERS, [0.006, 0.008, 0.014], f * 0.75 + side * 0.4), 0.9]; } },
-    { name: 'shell', sdf: shell, box: { min: [-0.15, 1.58, -0.19], max: [0.15, 1.85, 0.19] }, h: 0.0092, skin: headSkin, paint: (x, y, z) => (shellOuter(x, y, z) < -0.0125 ? [...mix3(BLACK, BLACK, 0), 0.9] : [YELLOW[0], YELLOW[1], YELLOW[2], 0.34]) },
-    { name: 'liner', sdf: liner, box: { min: [-0.13, 1.42, -0.15], max: [0.13, 1.83, 0.16] }, h: 0.018, skin: (_x, y) => { const t = smoothstep(1.5, 1.59, y); return [['Neck', 1 - t], ['Head', t]]; }, paint: flat(BLACK, 0.92) },
-    { name: 'visor', sdf: visor, box: { min: [-0.14, 1.59, 0.02], max: [0.14, 1.75, 0.18] }, h: 0.0115, skin: headSkin, paint: flat([0.02, 0.021, 0.026], 0.12) },
-    ...pair('glove', glove, { min: [0.51, 0.87, -0.09], max: [0.76, 1.13, 0.08] }, 0.0102, gloveSkin, (x, y, z) => { const [a, p] = toHand(x, y, z); return a > 0.0 && a < 0.016 ? [0.55, 0.25, 0.02, 0.7] : [...mix3([0.02, 0.02, 0.022], [0.075, 0.072, 0.07], p < -0.012 && a > 0.02 && a < 0.09 ? 1 : 0), 0.75]; }),
+      paint: (x, y, z) => { const f = clamp(-trouserFold(x, y, z) / 0.012, 0, 1), side = Math.exp(-(((z - 0.004) / 0.006) ** 2)) * (Math.abs(x) > 0.12 ? 1 : 0); return [...mix3(TROUSERS, TROUSERS_DARK, f * 0.75 + side * 0.4), 0.9]; } },
+    { name: 'shell', sdf: shell, box: { min: [-0.15, 1.58, -0.19], max: [0.15, 1.85, 0.19] }, h: 0.0092, skin: headSkin, paint: (x, y, z) => (shellOuter(x, y, z) < -0.0125 ? [...mix3(BLACK, BLACK, 0), 0.9] : [SHELL[0], SHELL[1], SHELL[2], 0.34]) },
+    { name: 'liner', sdf: liner, box: { min: [-0.13, 1.42, -0.15], max: [0.13, 1.83, 0.16] }, h: 0.018, skin: (_x, y) => { const t = smoothstep(1.5, 1.59, y); return [['Neck', 1 - t], ['Head', t]]; }, paint: SUMMER ? (_x, y, z) => (y < 1.632 - Math.max(0, -z) * 0.25 ? (y > 1.585 && z < -0.02 ? [HAIR[0], HAIR[1], HAIR[2], 0.7] : [SKIN[0], SKIN[1], SKIN[2], 0.6]) : [BLACK[0], BLACK[1], BLACK[2], 0.92]) : flat(BLACK, 0.92) },
+    ...(SUMMER ? summer : [{ name: 'visor', sdf: visor, box: { min: [-0.14, 1.59, 0.02], max: [0.14, 1.75, 0.18] }, h: 0.0115, skin: headSkin, paint: flat([0.02, 0.021, 0.026], 0.12) } as Part]),
+    ...pair('glove', glove, { min: [0.51, 0.87, -0.09], max: [0.76, 1.13, 0.08] }, 0.0102, gloveSkin, (x, y, z) => { const [a, p] = toHand(x, y, z); return a > 0.0 && a < 0.016 ? [...(SUMMER ? [0.03, 0.03, 0.033] : [0.55, 0.25, 0.02]), 0.7] as [number, number, number, number] : SUMMER && a > 0.146 ? [0.62, 0.42, 0.04, 0.7] : [...mix3([0.02, 0.02, 0.022], [0.075, 0.072, 0.07], p < -0.012 && a > 0.02 && a < 0.09 ? 1 : 0), 0.75]; }),
     ...pair('puck', puck, { min: [0.5, 0.87, -0.09], max: [0.72, 1.13, 0.06] }, 0.011, (x) => [[x > 0 ? 'LeftHand' : 'RightHand', 1]], flat([0.72, 0.70, 0.64], 0.55)),
     ...pair('sole', sole, { min: [0.06, -0.012, -0.12], max: [0.21, 0.045, 0.22] }, 0.0115, shoeSkin, (_x, y) => (y < 0.004 ? [0.2, 0.11, 0.05, 0.8] : [0.62, 0.59, 0.52, 0.7])),
-    ...pair('upper', upper, { min: [0.06, 0, -0.12], max: [0.21, 0.15, 0.22] }, 0.0105, shoeSkin, (x, y, z) => { const l = lx(x, z); return Math.abs(l) < 0.024 && z > 0.03 && z < 0.105 && y > 0.07 ? [0.5, 0.47, 0.4, 0.8] : [0.42, 0.17, 0.03, 0.85]; }),
+    ...pair('upper', upper, { min: [0.06, 0, -0.12], max: [0.21, 0.15, 0.22] }, 0.0105, shoeSkin, (x, y, z) => { const l = lx(x, z); return (Math.abs(l) < 0.024 && z > 0.03 && z < 0.105 && y > 0.07 ? [...(SUMMER ? WHITE : [0.5, 0.47, 0.4]), 0.8] : SUMMER ? [...((z > 0.13 || (z > -0.02 && z < 0.03 && y > 0.03)) ? WHITE : GREEN), 0.8] : [0.42, 0.17, 0.03, 0.85]) as [number, number, number, number]; }),
   ];
 }
 

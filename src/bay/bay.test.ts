@@ -6,6 +6,7 @@ process.env.TRACK = 'bay';
 const { createRoad, HALF_WIDTH } = await import('../core/road.ts'), { track } = await import('../core/track.ts'), { listPassing, COLUMN } = await import('../audio/roadside.ts');
 const { ride } = await import('../ride/bots.ts'), { styles } = await import('../ride/styles.ts'), { autopilot } = await import('../ride/autopilot.ts'), { createCarSim, carPilot } = await import('../ride/car.ts');
 const { parseTerrain } = await import('../landscape/terrain.ts');
+const { createRider } = await import('../rider/index.ts'), THREE = await import('three/webgpu');
 const road = createRoad(), span = road.span!;
 
 test('redwoods to San Francisco: about 6 km, five sections, a straight bridge high over the water', () => {
@@ -33,4 +34,8 @@ test('the ground stays below the road, and the strait lies open under the bridge
 });
 test('the ropes of the bridge whoosh past on both sides', () => {
   const p = listPassing(road); let n = 0; p.kind.forEach((k, i) => { if (k === COLUMN) { n++; assert.ok(p.at[i] > span[0] && p.at[i] < span[1]); } }); assert.ok(n > 180);
+});
+test('the summer rider is within the same budget, with sound weights', () => {
+  const rider = createRider({ world: new THREE.Group() }), g = rider.figure, w = g.attributes.skinWeight; assert.ok(rider.triangles < 60000, `${rider.triangles} triangles`);
+  for (let i = 0; i < w.count; i++) assert.ok(Math.abs(w.getX(i) + w.getY(i) + w.getZ(i) + w.getW(i) - 1) < 1e-4); assert.ok((g.attributes.position.array as Float32Array).every(Number.isFinite));
 });

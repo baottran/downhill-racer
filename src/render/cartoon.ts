@@ -1,5 +1,6 @@
 // The cartoon look: ink outlines, two flat tones on the rider, painted-over scenery, sunbeams and comic speed lines.
 // The rider and road read `cartoon`; everything else happens to the finished picture in pipeline.ts, and only when it is on.
+import { track } from '../core/track.ts';
 import * as THREE from 'three/webgpu';
 import { attribute, atan, float, luminance, mix, normalView, positionView, smoothstep, sRGBTransferOETF, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 
@@ -14,6 +15,14 @@ const INK = vec3(0.012, 0.010, 0.030), SOFT_INK = vec3(0.020, 0.016, 0.055), BRI
 
 /** Flat comic colours, one per part, in place of the realistic paint. Linear. */
 export function flatPaint(part: string, c: number[]): number[] {
+  if (!track.snow) { // the coast outfit already has flat, strong colours: only lift them
+    if (part === 'jacket') return [0.040, 0.038, 0.062];
+    if (part === 'trousers') return [0.62, 0.53, 0.40];
+    if (part === 'shell') return c[0] > 0.3 ? [0.90, 0.085, 0.065] : [0.02, 0.018, 0.03];
+    if (part === 'wheel') return [0.95, 0.13, 0.025];
+    if (part.startsWith('arm') || part === 'face' || (part === 'liner' && c[0] > 0.3)) return [0.72, 0.38, 0.22];
+    if (part !== 'grip') return c.slice(0, 3).map((v) => Math.min(0.9, v * 1.3));
+  }
   const light = Math.max(c[0], c[1], c[2]);
   if (part === 'jacket' || part === 'torso' || part === 'sleeve') return light < 0.3 ? [0.50, 0.17, 0.012] : [0.86, 0.34, 0.022];
   if (part === 'trousers') return [0.040, 0.038, 0.075];
@@ -30,7 +39,7 @@ export function celShade(fold: N, cloth: N, glow = 0.55): N {
   const paint: N = attribute('toon', 'vec3'), n: N = normalView, light = n.dot(vec3(0.46, 0.80, 0.38).normalize()).sub(fold.mul(cloth).mul(0.34));
   const lit = smoothstep(0.10, 0.14, light), top = smoothstep(0.80, 0.84, light), shaded = paint.mul(vec3(0.42, 0.34, 0.56)).add(vec3(0.004, 0.005, 0.016));
   const rim: N = float(1).sub(n.dot((positionView as N).negate().normalize()).max(0)), edge = smoothstep(0.66, 0.70, rim).mul(smoothstep(0.1, 0.4, n.x.add(n.y)));
-  const flat: N = mix(mix(shaded, paint, lit), paint.mul(1.12).add(0.02), top.mul(0.7)), c: N = mix(flat, vec3(1.0, 0.80, 0.52), edge.mul(glow)).clamp(0, 0.97);
+  const flat: N = mix(mix(shaded, paint, lit), paint.mul(1.12).add(0.02), top.mul(0.7)), c: N = mix(flat, vec3(1.0, 0.80, 0.52), edge.mul(glow).mul(track.snow ? 1 : smoothstep(0.03, 0.4, paint.x.max(paint.y).max(paint.z)).mul(0.85).add(0.15))).clamp(0, 0.97); // a black shirt hardly catches it
   // Through the tone curve backwards, so these come out as picked.
   return c.oneMinus().log().negate().div(BRIGHT).mul(level);
 }

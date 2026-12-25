@@ -248,5 +248,6 @@ Hawk Hill to San Francisco at sunset, 6.2 km: Redwoods, Hawk Hill, Headlands, Sw
 - Heading 0 is south, west is +x, so the sun sets over the Pacific on the right and the city lies ahead. Distances are squeezed, directions are true.
 - Land: `tools/shape-bay.ts`, baked with `TRACK=bay node tools/bake-terrain.ts` into `public/data/bay.bin`. Run it again whenever the road changes.
 - Scenery only this track has: `src/bay` (redwoods, ferns, light shafts, bridge, city, boats). All built in code, no downloads.
+- The rider dresses for the weather: T-shirt, bare arms, sunglasses, hip pack and red helmet here, winter jacket on the fjord (`SUMMER` in `src/rider/figure.ts`).
 - `road.span` is the stretch on the bridge: no ground, no roadside strip, barriers 6.4 m from the centre line.
 - Tests run on the fjord unless they set `TRACK`; `src/bay/bay.test.ts` covers this track.

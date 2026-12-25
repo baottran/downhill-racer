@@ -144,8 +144,8 @@ async function start() {
     show(wanted ?? 'title'); jump(wanted && debug ? startS : DEMO, wanted && debug ? startV : 30, 'teleport');
   } else jump(startS, startV, 'start');
   document.getElementById('loading')?.remove();
-  if (vehicle === '86' && shot > 0) Object.assign(w, { async __orbit(x: number, y: number, z: number, look: number) { // walks round the car: tools and close-up pictures
-    const cam = view.camera, o = car.root.position, d = cam.position.clone().set(x, y, z).applyQuaternion(car.root.quaternion), at = view.toScene({ x: o.x + d.x, y: o.y + d.y, z: o.z + d.z }, cam.position); cam.fov = 34; cam.updateProjectionMatrix();
+  if (shot > 0) Object.assign(w, { async __orbit(x: number, y: number, z: number, look: number) { // walks round the car or rider: tools and close-up pictures
+    const cam = view.camera, root = vehicle === '86' ? car.root : rider.root, o = root.position, d = cam.position.clone().set(x, y, z).applyQuaternion(root.quaternion), at = view.toScene({ x: o.x + d.x, y: o.y + d.y, z: o.z + d.z }, cam.position); cam.fov = 34; cam.updateProjectionMatrix();
     cam.lookAt(at.x - d.x, o.y + look, at.z - d.z); cam.updateMatrixWorld(); for (let i = 0; i < 24; i++) { view.render(1 / 60); await new Promise(requestAnimationFrame); }
   } });
   if (shot > 0) {
