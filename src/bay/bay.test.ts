@@ -29,7 +29,7 @@ test('the 86 gets down clean, drifting', () => {
   assert.equal(st.mode, 'finished'); assert.equal(n.crash ?? 0, 0); assert.ok(n.slideEnd > 8 && st.time < 190, `${st.time}`);
 });
 test('the ground stays below the road, and the strait lies open under the bridge', () => {
-  const file = readFileSync('public' + track.terrain), t = parseTerrain(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer);
+  const file = readFileSync('public/' + track.terrain), t = parseTerrain(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer);
   for (let s = 0; s < road.length; s += 2) for (const d of [-HALF_WIDTH, 0, HALF_WIDTH]) { const p = road.toWorld(s, d); assert.ok(t.height(p.x, p.z) < p.y, `ground above the road at ${s}`); }
   for (let s = span[0] + 200; s < span[1] - 120; s += 20) { const p = road.sample(s); assert.ok(t.height(p.x, p.z) < 0, `land under the bridge at ${s}`); }
 });

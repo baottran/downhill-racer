@@ -1,4 +1,5 @@
 // Scanned cliff pieces, boulders, loose stones, winter grass and dead stalks (public/scans/props.bin, made by tools/pack-props.ts).
+import { asset } from '../core/asset.ts';
 import * as THREE from 'three/webgpu';
 import { attribute, cameraViewMatrix, float, instanceIndex, mix, mx_noise_float, normalWorldGeometry, positionLocal, smoothstep, time, vec3, vec4 } from 'three/tsl';
 import type { RoadQuery } from '../core/types.ts';
@@ -15,7 +16,7 @@ export const DRESSED: [number, number] = [2080, 2720];
 export async function loadProps(): Promise<Props> {
   const out: Props = new Map();
   try {
-    const r = await fetch('/scans/props.bin'); if (!r.ok) throw new Error(String(r.status));
+    const r = await fetch(asset('scans/props.bin')); if (!r.ok) throw new Error(String(r.status));
     const buf = await r.arrayBuffer(), len = new DataView(buf).getUint32(0, true), at = 4 + len;
     for (const h of JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, len)))) {
       const g = new THREE.BufferGeometry(), pos = new Float32Array(h.v * 3), src = new Int16Array(buf, at + h.pos, h.v * 3), nor = new Float32Array(h.v * 3), sn = new Int8Array(buf, at + h.nor, h.v * 3);

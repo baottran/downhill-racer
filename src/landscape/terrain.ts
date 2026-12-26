@@ -1,4 +1,5 @@
 // Terrain heights. The real one is baked by tools/bake-terrain.ts into public/data/terrain.bin; no three.js here, so Node can test it.
+import { asset } from '../core/asset.ts';
 import type { RoadQuery, TerrainQuery } from '../core/types.ts';
 import { clamp, fbm, lerp, smoothstep } from '../core/noise.ts';
 import { track } from '../core/track.ts';
@@ -53,7 +54,7 @@ export function parseTerrain(buf: ArrayBuffer): BakedTerrain {
 
 /** The road is not needed to read the bake, but the bake is only valid for the road it was made with, so check that. */
 export async function loadTerrain(road: RoadQuery): Promise<BakedTerrain> {
-  const res = await fetch(track.terrain);
+  const res = await fetch(asset(track.terrain));
   if (!res.ok) throw new Error(`Could not load the terrain (${res.status})`);
   const t = parseTerrain(await res.arrayBuffer()), bad = terrainMismatch(road, t);
   if (bad > 1) console.warn(`Terrain does not fit the road (off by ${bad.toFixed(1)} m). Run: TRACK=${track.id} node tools/bake-terrain.ts`);

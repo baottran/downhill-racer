@@ -531,8 +531,8 @@ grids.forEach((g, i) => {
   for (const a of [data[i].ao, data[i].sun, data[i].hollow]) { new Uint8Array(buf, at, a.length).set(a); at += a.length; }
 });
 new Uint8Array(buf, at).set(tree);
-writeFileSync('public' + track.terrain, new Uint8Array(buf));
-say(`public${track.terrain} ${(size / 1e6).toFixed(2)} MB`);
+writeFileSync('public/' + track.terrain, new Uint8Array(buf));
+say(`public/${track.terrain} ${(size / 1e6).toFixed(2)} MB`);
 
 if (process.env.PREVIEW) {
   const W = 1300, H = 1500, px = Buffer.alloc(W * H * 3), step = +(process.env.STEP ?? 9), X0 = +(process.env.X0 ?? -3500), Z0 = +(process.env.Z0 ?? -12000);

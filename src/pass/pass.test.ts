@@ -26,7 +26,7 @@ test('the 86 gets down clean, drifting', () => {
   assert.equal(st.mode, 'finished'); assert.equal(n.crash ?? 0, 0); assert.ok(n.slideEnd > 6 && st.time < 215, `${st.time}`);
 });
 test('the ground stays below the road, and nothing hides the fight from the overlook', () => {
-  const file = readFileSync('public' + track.terrain), t = parseTerrain(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer);
+  const file = readFileSync('public/' + track.terrain), t = parseTerrain(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer);
   for (let s = 0; s < road.length; s += 2) for (const d of [-HALF_WIDTH, 0, HALF_WIDTH]) { const p = road.toWorld(s, d); assert.ok(t.height(p.x, p.z) < p.y, `ground above the road at ${s}`); }
   const foot = t.height(FIGHT.x, FIGHT.z); assert.ok(foot > 3 && foot < 30);
   for (let s = 3780; s < 4180; s += 20) { const e = road.toWorld(s, 0, 2); for (let k = 0.03; k < 1; k += 0.01) assert.ok(t.height(e.x + (FIGHT.x - e.x) * k, e.z + (FIGHT.z - e.z) * k) < e.y + (foot + 170 - e.y) * k, `hidden from ${s}`); }

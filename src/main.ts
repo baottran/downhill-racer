@@ -6,6 +6,7 @@ import { EventQueue } from './core/events.ts';
 import { Records, RunLog } from './core/run-log.ts';
 import { Scoreboard } from './core/scoreboard.ts';
 import { Ghost, GhostRecorder } from './core/ghost.ts';
+import { asset } from './core/asset.ts';
 import { Replay } from './core/replay.ts';
 import { blendState, copyState, createRideState } from './core/ride-state.ts';
 import type { FrameInfo, InputState, ResetReason, RideState, System, Vehicle } from './core/types.ts';
@@ -62,10 +63,10 @@ async function start() {
     go: (t) => { if (t === track.id) return; settings.set({ track: TRACK_IDS.indexOf(t) }); const u = new URL(location.href); u.searchParams.delete('track'); if (u.href === location.href) location.reload(); else location.replace(u); },
     pick: (v) => { if (v === vehicle) return; settings.set({ vehicle: +(v === '86') }); board(v); jump(DEMO, 30, 'teleport'); },
   });
-  const replay = q.has('replay') ? new Replay(await (await fetch('/data/replay.json')).json(), road) : null;
+  const replay = q.has('replay') ? new Replay(await (await fetch(asset('data/replay.json'))).json(), road) : null;
   const car = createCar(view);
   const rider = createRider(view, road), ghost = createGhost(view, rider.figure), recorder = new GhostRecorder();
-  const stand = q.has('ghost') ? await (await fetch('/data/replay.json')).json() : null;
+  const stand = q.has('ghost') ? await (await fetch(asset('data/replay.json'))).json() : null;
   let rival: Ghost | null = null;
   settings.watch((v) => ghost.show(v.ghost > 0));
   // The camera goes first: it also keeps the world centred on the rider.

@@ -1,5 +1,6 @@
 // Photo-scanned surfaces (public/scans, made by tools/pack-scans.py). Each one adds only variation: the game picks the tint.
 // All live in two layered textures, so any material can use any of them for two texture slots.
+import { asset } from '../core/asset.ts';
 import * as THREE from 'three/webgpu';
 import { int, texture, vec2, vec3 } from 'three/tsl';
 import { worldPos } from './sky.ts';
@@ -20,7 +21,7 @@ const tones = layers([128, 128, 128, 255]), shapes = layers([128, 128, 128, 255]
 export async function loadSurfaces(): Promise<void> {
   const cv = new OffscreenCanvas(SIZE, SIZE), g = cv.getContext('2d', { willReadFrequently: true })!;
   const files = NAMES.flatMap((n, i) => [[`${n}-c`, tones, i], [`${n}-s`, shapes, i]] as const);
-  const pictures = await Promise.all(files.map(async ([f]) => { const r = await fetch(`/scans/${f}.webp`); if (!r.ok) throw new Error(`${f}: ${r.status}`); return createImageBitmap(await r.blob(), { colorSpaceConversion: 'none' }); }).map((p) => p.catch((e) => { console.warn('Surface missing:', e); return null; })));
+  const pictures = await Promise.all(files.map(async ([f]) => { const r = await fetch(asset(`scans/${f}.webp`)); if (!r.ok) throw new Error(`${f}: ${r.status}`); return createImageBitmap(await r.blob(), { colorSpaceConversion: 'none' }); }).map((p) => p.catch((e) => { console.warn('Surface missing:', e); return null; })));
   pictures.forEach((p, k) => { if (!p) return; g.drawImage(p, 0, 0); (files[k][1].image.data as Uint8Array).set(g.getImageData(0, 0, SIZE, SIZE).data, files[k][2] * SIZE * SIZE * 4); p.close(); });
   tones.needsUpdate = shapes.needsUpdate = true;
 }
