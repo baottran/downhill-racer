@@ -5,9 +5,10 @@ import { textureSize, pass, mrt, output, normalView, velocity, vec2, vec3, vec4,
 import { taau } from 'three/addons/tsl/display/TAAUNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
-import { airAmount, airColor, atmo, setAtmosphere, skyFull } from './sky.ts';
+import { nightfall, airAmount, airColor, atmo, setAtmosphere, skyFull } from './sky.ts';
 import { cartoon, comicTone, inked, level, painted, sunAt, sunbeams } from './cartoon.ts';
 import { manga, printed } from './manga.ts';
+import { aimWatercolor, washed } from './watercolor.ts';
 import { cover } from '../core/galleries.ts';
 import { track } from '../core/track.ts';
 import { atmosphere } from '../core/atmosphere.ts';
@@ -69,13 +70,13 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
   const rim: N = smoothstep(0.24, 0.62, fromEye.mul(vec2(1, 0.8)).length());
   /** The effects, in order, ending in the finished picture. */
   const exposure = uniform(1), edge = uniform(0);
-  const look = (toon: boolean, print = false): N => {
+  const look = (toon: boolean, print = false, wash = false): N => {
   let node: N = color;
   if (fx.has('ao')) {
     const normals = sample((u: N) => unpackRGBToNormal(scenePass.getTextureNode('normal').sample(u)));
-    const a: N = ao(depth, normals, camera); a.radius.value = 0.9; a.samples.value = print ? 7 : 12; // three greys hide the difference
+    const a: N = ao(depth, normals, camera); a.radius.value = 0.9; a.samples.value = print || wash ? 7 : 12; // three greys, or pigment, hide the difference
    
-    settings.watch((v) => { a.resolutionScale = quality(v).shade * (print ? 0.7 : 1); });
+    settings.watch((v) => { a.resolutionScale = quality(v).shade * (print || wash ? 0.7 : 1); });
     // Firmer than physical in the gaps: it is what seats stones, grass and posts on the ground.
     // Each point is shaded from few samples, in a pattern that repeats every 5 points. Averaging over that pattern removes the grain;
     // the frame blend alone cannot, because the rider never holds still. Points at another depth are left out, so shade stays inside outlines.
@@ -91,7 +92,7 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
     node = vec4(color.rgb.mul(mix(shade.pow(1.5), float(1), (vel.sample(uv()).z as N).clamp().mul(0.5))), 1);
   }
   // Painted first, then inked, so the brush never wipes out the lines; both before frames are blended, which steadies them.
-  if (toon) { const t: N = convertToTexture(node); if (t.isRTTNode) settings.watch((v) => t.setResolutionScale(fx.has('taau') ? v.resolution : 1)); node = inked(print ? t : painted(t, vel, vec2(t.size())), depth, vel, (u) => unpackRGBToNormal(scenePass.getTextureNode('normal').sample(u)), vec2(textureSize(depth, int(0)) as N)); }
+  if (toon) { const t: N = convertToTexture(node); if (t.isRTTNode) settings.watch((v) => t.setResolutionScale(fx.has('taau') ? v.resolution : 1)); node = inked(print ? t : painted(t, vel, vec2(t.size())), depth, vel, (u) => unpackRGBToNormal(scenePass.getTextureNode('normal').sample(u)), vec2(textureSize(depth, int(0)) as N), wash, print); }
   if (fx.has('taau')) {
     // Must be the same size as the depth it is matched with. Left alone it is full size, which doubles pixels: a soft picture with dots along edges.
     const small: N = convertToTexture(node); if (small.isRTTNode) settings.watch((v) => small.setResolutionScale(v.resolution));
@@ -125,8 +126,8 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
       return (vec4 as N)(mix(sum.rgb.div(sum.a), own, (here.z as N).clamp()), 1);
     })();
   }
-  if (fx.has('bloom') && !print) { const t: N = convertToTexture(node); node = t.add(bloom(t, 0.3, 0.55, 1.0)); }
-  if (!print) node = node.rgb.add(sunbeams(aspect, track.night ? vec3(0.050, 0.075, 0.135) : atmo.glow, depth, toon).mul(vel.sample(uv()).z.clamp().mul(-0.8).add(1)));
+  if (fx.has('bloom') && !print && !wash) { const t: N = convertToTexture(node); node = t.add(bloom(t, 0.3, 0.55, 1.0)); }
+  if (!print) node = node.rgb.add(sunbeams(aspect, track.night ? mix((atmo.glow as N).mul(0.16), vec3(0.050, 0.075, 0.135), nightfall) : atmo.glow, depth, toon).mul(vel.sample(uv()).z.clamp().mul(-0.8).add(1)).mul(wash ? 0.55 : 1));
   // Thin streaks of air and ice crystals rushing past, only around the rim.
   const p0: N = fromEye.mul(vec2(aspect, 1)), radius: N = p0.length();
   const streak = (lanes: number, speed: number, seed: number, width: number): N => {
@@ -143,8 +144,9 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
   const fromCentre = (uv() as N).sub(0.5).length();
   const shade = float(1).sub(smoothstep(0.35, 0.85, fromCentre).mul(edge));
   const grain = fract(sin(dot(screenCoordinate.xy, vec2(39.3468, 11.135))).mul(24634.6345)).sub(0.5).div(255);
+  if (wash) return washed(convertToTexture(vec4(node.rgb, 1)), exposure, depth, vel, aspect, streaks);
   if (print) {
-    const flat: N = printed(comicTone(node.rgb.mul(exposure), depth, vel), depth, vel, rush, travel, aspect, !!track.night), clear: N = vel.sample(uv()).z.clamp().oneMinus();
+    const flat: N = printed(comicTone(node.rgb.mul(exposure), depth, vel), node.a, depth, vel, rush, travel, aspect, !!track.night), clear: N = vel.sample(uv()).z.clamp().oneMinus();
     const dark = streak(170, 0.041, 23, 0.13).mul(smoothstep(0.46, 0.95, radius)).mul(rush).mul(clear), white: N = streaks.mul(1.5).mul((flare as N).mul(0.6).add(1)).mul(clear);
     return vec4(mix(mix(flat.rgb, vec3(0.018, 0.016, 0.022), smoothstep(0.35, 0.55, dark)), vec3(0.955, 0.950, 0.930), smoothstep(0.35, 0.55, white)), 1);
   }
@@ -165,8 +167,8 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
   // Each look is its own chain, so the one that is off costs nothing.
   const looks: { [k: string]: N } = {};
   settings.watch((v) => {
-    const k = v.cartoon > 1 ? 'manga' : v.cartoon > 0 ? 'cartoon' : 'real'; cartoon.value = +(k !== 'real'); manga.value = +(k === 'manga');
-    const next = (looks[k] ??= look(k !== 'real', k === 'manga')); if (pipeline.outputNode !== next) { pipeline.outputNode = next; pipeline.needsUpdate = true; }
+    const k = v.cartoon > 2 ? 'watercolor' : v.cartoon > 1 ? 'manga' : v.cartoon > 0 ? 'cartoon' : 'real'; cartoon.value = +(k !== 'real'); manga.value = +(k === 'manga');
+    const next = (looks[k] ??= look(k !== 'real', k === 'manga', k === 'watercolor')); if (pipeline.outputNode !== next) { pipeline.outputNode = next; pipeline.needsUpdate = true; }
   });
 
   let size: [number, number] | null = null, widest = 0;
@@ -207,6 +209,7 @@ export async function createView(canvasParent: HTMLElement, settings: Settings, 
     render(dt) {
       // Same streak length at any frame rate: about half a 60 fps frame of travel, doubled for drama.
       shutter.value = settings.values.blur * (cartoon.value ? 0.3 : 0.62) * (1 / 60) / Math.max(dt, 1 / 240);
+      if (settings.values.cartoon > 2) aimWatercolor(camera);
       pipeline.render();
     },
   };

@@ -5,6 +5,7 @@ import { rng } from '../core/noise.ts';
 import type { GameEvent, InputState, RideState } from '../core/types.ts';
 import { CAR, carPilot, createCarSim } from './car.ts';
 import { respawnPoint } from './sim.ts';
+import { TUNING } from './tuning.ts';
 
 const road = createRoad(), STEP = 1 / 120, hairpin = road.corners.find((c) => c.radius < 40)!;
 type Drive = (st: RideState, o: InputState) => void;
@@ -32,7 +33,11 @@ test('a tap of the handbrake starts a drift that the throttle keeps going and li
 });
 test('steering away straightens it; steering in for ever never spins it', () => {
   assert.equal(thrown((st, o) => { o.steer = -hairpin.dir; }, 1.2).st.slideDir, 0);
-  assert.ok(thrown((st, o) => { o.steer = hairpin.dir; }, 3).angle <= CAR.drift.max + 1e-6);
+  assert.ok(thrown((st, o) => { o.steer = hairpin.dir; }, 3).angle <= CAR.drift.max + TUNING.hard.angle + 1e-6);
+});
+test('holding the handbrake and steering in gets round a hairpin at speed without touching the rail', () => {
+  const dir = hairpin.dir, hold: Drive = (st, o) => { const x = st.d * dir; o.tuck = 1; o.slide = st.s > hairpin.start - 14; o.steer = o.slide ? (x > 2 ? -dir : x > 1 ? 0 : dir) : 0; };
+  const { st, seen } = run(hold, hairpin.start - 40, 42, 3.2); assert.ok(st.s > hairpin.end - 15 && !seen.scrape && !seen.crash, JSON.stringify([st.s, hairpin.end, seen]));
 });
 test('wild inputs stay on the road and in range', () => {
   for (const seed of [1, 2, 3]) {

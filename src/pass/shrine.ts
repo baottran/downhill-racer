@@ -14,11 +14,12 @@ const RED = [0.62, 0.055, 0.018], BLACK = [0.018, 0.016, 0.022], STONE = [0.20, 
 const box = (w: number, h: number, l: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, l).translate(x, y, z);
 const post = (r0: number, r1: number, h: number, x: number, y: number, z: number, n = 10) => new THREE.CylinderGeometry(r1, r0, h, n).translate(x, y + h / 2, z);
 
-/** The runs of gates, metres along the road: from, to, spacing. The last stands by itself and frames the city. */
-export const GATES: readonly (readonly [number, number, number])[] = [[118, 118, 1], [300, 462, 5.4], [690, 822, 5.4], [1000, 1000, 1]];
-export const GRAND_GATE = 2128;
+/** The runs of gates, metres along the road: from, to, spacing. The last stands by itself. */
+export const GATES: readonly (readonly [number, number, number])[] = [[118, 118, 1], [300, 462, 5.4], [690, 822, 5.4], [976, 976, 1]];
+/** Two great ones: one frames the city, one stands just past the finish. */
+export const GRAND_GATE = [3812, 6212];
 /** Halls beside the road: place, side, how far out, width, and storeys (more than one: a pagoda). */
-export const HALLS: readonly (readonly [number, number, number, number])[] = [[566, -25, 13, 1], [1210, -27, 9, 5], [1760, 27, 8, 3]];
+export const HALLS: readonly (readonly [number, number, number, number])[] = [[566, -25, 13, 1]];
 
 /** A gate `wide` between its pillars and `tall` to the top beam, which curves up at the ends. */
 function gate(wide: number, tall: number, thick: number): THREE.BufferGeometry {
@@ -54,21 +55,39 @@ function hall(w: number, floors: number): THREE.BufferGeometry {
   if (floors > 1) { parts.push(dyed(post(0.12, 0.05, 7, 0, y, 0), GOLD)); for (let i = 0; i < 6; i++) parts.push(dyed(new THREE.CylinderGeometry(0.5 - i * 0.05, 0.5 - i * 0.05, 0.12, 10).translate(0, y + 2.3 + i * 0.55, 0), GOLD)); }
   return mergeGeometries(parts)!;
 }
+/** The red pagoda: where the road looks straight at the great peak and then bends away, so it stands against the snow. */
+export const PAGODA = { s: 1800, d: 21, k: 1.3 };
+/** Five storeys, white walls between red posts, each with a railed balcony and a wide green-grey roof, on a stone terrace with a dark fence. */
+function pagoda(): THREE.BufferGeometry {
+  const GREEN = [0.085, 0.135, 0.125], WALL = [0.66, 0.60, 0.54], RAIL = [0.03, 0.026, 0.028], parts = [dyed(box(15, 9, 15, 0, -4.1, 0), STONE), dyed(box(8.6, 0.7, 8.6, 0, 0.7, 0), STONE)]; let y = 1.05;
+  for (let i = 0; i < 5; i++) {
+    const w = 5.9 - i * 0.62, h = i ? 2.0 : 2.9, eave = w + 4.7 - i * 0.30; parts.push(dyed(box(w, h, w, 0, y + h / 2, 0), WALL, 0.05), dyed(box(w + 0.12, 0.3, w + 0.12, 0, y + h - 0.12, 0), RED), dyed(box(w + 0.12, 0.22, w + 0.12, 0, y + 0.12, 0), RED));
+    for (const q of [-1, 1]) for (let k = 0; k <= 3; k++) { const a = (k / 3 - 0.5) * w; parts.push(dyed(box(0.24, h, 0.24, a, y + h / 2, q * w / 2), RED), dyed(box(0.24, h, 0.24, q * w / 2, y + h / 2, a), RED)); }
+    for (const q of [-1, 1]) parts.push(dyed(box(w / 3 - 0.2, h * 0.74, 0.08, 0, y + h * 0.42, q * (w / 2 + 0.03)), i ? PAPER : RED, i ? 0.16 : 0), dyed(box(0.08, h * 0.74, w / 3 - 0.2, q * (w / 2 + 0.03), y + h * 0.42, 0), i ? PAPER : RED, i ? 0.16 : 0));
+    if (i) for (const e of [0.34, 0.72]) for (const q of [-1, 1]) parts.push(dyed(box(w + 1.5, 0.1, 0.1, 0, y + e, q * (w + 1.4) / 2), RED), dyed(box(0.1, 0.1, w + 1.5, q * (w + 1.4) / 2, y + e, 0), RED));
+    parts.push(dyed(box(w + 1.5, 0.16, w + 1.5, 0, y - 0.02, 0), RED), dyed(box(w + 1.9, 0.34, w + 1.9, 0, y + h + 0.05, 0), RED), dyed(box(eave * 0.86, 0.14, eave * 0.86, 0, y + h + 0.22, 0), RED));
+    const g = roof(eave, eave, i === 4 ? 2.5 : 1.45, y + h + 0.24); parts.push(...g.map((q, k) => dyed(q, k ? RED : GREEN))); y += h + (i === 4 ? 2.6 : 1.25);
+  }
+  parts.push(dyed(post(0.13, 0.05, 7.4, 0, y, 0), GOLD)); for (let i = 0; i < 9; i++) parts.push(dyed(new THREE.CylinderGeometry(0.62 - i * 0.045, 0.62 - i * 0.045, 0.13, 12).translate(0, y + 1.5 + i * 0.5, 0), GOLD));
+  for (const q of [-1, 1]) for (const e of [0.55, 1.05]) parts.push(dyed(box(15, 0.07, 0.07, 0, 0.4 + e, q * 7.4), RAIL), dyed(box(0.07, 0.07, 15, q * 7.4, 0.4 + e, 0), RAIL)); for (let k = -7; k <= 7; k++) for (const q of [-1, 1]) parts.push(dyed(box(0.08, 1.1, 0.08, k * 1.05, 0.95, q * 7.4), RAIL), dyed(box(0.08, 1.1, 0.08, q * 7.4, 0.95, k * 1.05), RAIL));
+  return mergeGeometries(parts)!;
+}
 /** True where a hall needs room among the trees. */
-export const hallClearing = (road: RoadQuery) => { const at = HALLS.map(([s, d, w]) => ({ ...road.toWorld(s, d), r: w * 0.95 + 3 })); return (x: number, z: number) => at.some((q) => Math.hypot(x - q.x, z - q.z) < q.r); };
+export const hallClearing = (road: RoadQuery) => { const at = HALLS.map(([s, d, w]) => ({ ...road.toWorld(s, d), r: w * 0.95 + 3 })); at.push({ ...road.toWorld(PAGODA.s, PAGODA.d), r: 15 }); return (x: number, z: number) => at.some((q) => Math.hypot(x - q.x, z - q.z) < q.r); };
 
 export function buildShrine(view: View, road: RoadQuery, terrain: TerrainQuery): void {
   const stand = footing(road, terrain), lit = dyedMaterial(0.32), dim = dyedMaterial(0.16), gates: THREE.Matrix4[] = [], lamps: THREE.Matrix4[] = [];
   for (const [a, b, every] of GATES) for (let s = a; s <= b; s += every) gates.push(planted(road, road.sample(s).y, s, 0));
   scatter(view, gate(12.4, 7.0, 0.36), lit, gates, 70);
-  scatter(view, gate(14.6, 12.4, 0.62), dyedMaterial(0.5), [planted(road, road.sample(GRAND_GATE).y, GRAND_GATE, 0)], 900);
+  scatter(view, gate(14.6, 12.4, 0.62), dyedMaterial(0.5), GRAND_GATE.map((s) => planted(road, road.sample(s).y, s, 0)), 900);
   for (const [a, b] of track.lanterns ?? []) for (let s = Math.ceil(a / STREET_EVERY) * STREET_EVERY; s <= b; s += STREET_EVERY / 2) for (const side of [-1, 1]) { const d = side * (road.edge(s, side as 1).offset + 0.55); lamps.push(planted(road, stand(s, d), s, d, 0, 1.08)); }
   scatter(view, lantern(), dim, lamps, 90);
+  scatter(view, pagoda(), dyedMaterial(0.30), [planted(road, stand(PAGODA.s, PAGODA.d - 7) + 0.2, PAGODA.s, PAGODA.d, 0, PAGODA.k)], 900);
   for (const [s, d, w, floors] of HALLS) { const g = hall(w, floors), low = Math.min(...[-1, 1].flatMap((a) => [-1, 1].map((b) => stand(s + a * w * 0.4, d + b * w * 0.4)))); scatter(view, g, dyedMaterial(0.22), [planted(road, low + 0.7, s, d, Math.sign(d) * -Math.PI / 2 * 0.8)], 900); }
 }
 
 /** Paper lanterns on sagging lines from side to side of the road. Each: from, to, spacing. */
-export const STRINGS: readonly (readonly [number, number, number])[] = [[1036, 1910, 23], [5150, 5400, 14]];
+export const STRINGS: readonly (readonly [number, number, number])[] = [[1000, 1660, 23]];
 export function buildStrings(view: View, road: RoadQuery): void {
   const paper = new THREE.LatheGeometry([[0.05, -0.34], [0.13, -0.33], [0.23, -0.20], [0.27, 0], [0.23, 0.20], [0.13, 0.33], [0.05, 0.34]].map(([x, y]) => new THREE.Vector2(x, y)), 10).scale(1.15, 1.15, 1.15), r = rng(77), hang: THREE.Matrix4[] = [], tints: THREE.Color[] = [], poles: THREE.Matrix4[] = [], line: number[] = [];
   for (const [a, b, every] of STRINGS) for (let s = a; s <= b; s += every) {

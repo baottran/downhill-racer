@@ -5,7 +5,8 @@ import type { GameEvent, InputState, ResetReason, RideState, RoadQuery, RoadSamp
 import { createRideState, deriveWorld } from '../core/ride-state.ts';
 import { clamp, lerp, smoothstep } from '../core/noise.ts';
 import { G, TUNING as T } from './tuning.ts';
-import type { TunedRideSim } from './sim.ts';
+import { driftFeel, type DriftFeel } from '../core/settings.ts';
+import { digging, digIn, hardSlow, type TunedRideSim } from './sim.ts';
 
 const kmh = (v: number) => v / 3.6;
 /** Metres, seconds, radians, m/s; "g" is a share of 9.81 m/s2. */
@@ -53,11 +54,11 @@ const num = (v: number, lo: number, hi: number) => (Number.isFinite(v) ? clamp(v
 export const reach = (angle: number) => CAR.half.wide * Math.abs(Math.cos(angle)) + CAR.half.long * CAR.slack * Math.abs(Math.sin(angle));
 
 const freshMemory = () => ({
-  entry: 0, spin: 0, hand: false, foot: false, time: 0, bend: 0, angles: 0, earned: 0, clean: true, waiting: 0, burst: 0, rushing: false, gripped: 0,
+  entry: 0, spin: 0, hard: 0, hand: false, foot: false, time: 0, bend: 0, angles: 0, earned: 0, clean: true, waiting: 0, burst: 0, rushing: false, gripped: 0,
   touching: 0, since: 9, near: [0, 0], nearLock: [-1, -1], nearWait: 0, crashSpeed: 0, crashSpin: 1, finishSpeed: 0, respawned: false,
 });
 
-export function createCarSim(road: RoadQuery): TunedRideSim {
+export function createCarSim(road: RoadQuery, feel: DriftFeel = driftFeel({ tight: 1, angle: 1, keep: 1 })): TunedRideSim {
   const st: RideState = createRideState(), finishS = road.finish;
   let m = freshMemory(), run = { banked: 0, section: 0 }, p: RoadSample = road.sample(0);
   type Emit = (e: GameEvent) => void;
@@ -112,16 +113,19 @@ export function createCarSim(road: RoadQuery): TunedRideSim {
       if (st.slideDir) m.spin = 0;
     }
     m.hand = hand; m.foot = foot;
+    // Letting the steering go for a moment, to trim the line, only eases it.
+    { const into = steer * st.slideDir; m.hard = digging(m.hard, digIn(road, st, hand, Math.max(into, into > -0.2 ? 0.35 : 0), st.slideDir), dt); }
     if (st.slideDir) {
       const dir = st.slideDir, a = st.slideAngle * dir, into = st.lean * dir, bend = smoothstep(0, D.bendLoad, Math.max(load(0), 0) * +(dir > 0) + Math.max(-load(0), 0) * +(dir < 0));
+      const A = feel.angle, more = T.hard.angle * m.hard, sweet = D.sweet * A + more, deep = Math.min(1.35, D.deep * A + more), max = Math.min(1.5, D.max * A + more);
       m.time += dt;
-      let rate = D.steer * into + D.settle * (D.sweet - a) * (1 - 0.8 * Math.abs(into)) * bend - D.lift * (1 - st.tuck) - D.straight * (1 - bend) * (hand ? 0.3 : 1);
-      if (hand) rate += D.hand * Math.max(0, 1 - a / 0.95);
-      if (m.time < D.kickTime) rate += D.kick * Math.max(0, 1 - a / 0.6);
+      let rate = D.steer * into + D.settle * (sweet - a) * (1 - 0.8 * Math.abs(into)) * bend - D.lift * (1 - st.tuck) - D.straight * (1 - bend) * (hand ? 0.3 : 1);
+      if (hand) rate += D.hand * Math.max(0, 1 - a / (0.95 * A + more));
+      if (m.time < D.kickTime) rate += D.kick * Math.max(0, 1 - a / (0.6 * A));
       // The quiet help: near the limit the front wheels countersteer by themselves.
-      if (a > D.deep) rate = Math.min(rate, (D.max - a) * 4);
+      if (a > deep) rate = Math.min(rate, (max - a) * 4);
       m.spin = lerp(m.spin, rate, 1 - Math.exp(-D.quick * dt));
-      st.slideAngle = dir * clamp(a + m.spin * dt, -0.1, D.max);
+      st.slideAngle = dir * clamp(a + m.spin * dt, -0.1, max);
       if (bend > 0.2) { m.bend += dt; m.angles += Math.abs(st.slideAngle) * dt; }
       if (m.time > D.kickTime && st.slideAngle * dir < D.end) {
         // Thrown right across into the next bend: the drift, and the combo, carry on the other way.
@@ -186,11 +190,11 @@ export function createCarSim(road: RoadQuery): TunedRideSim {
 
     // Sideways force: gripping, or sliding round on the back tyres.
     const outside = st.d < 0 ? -1 : 1, edge = road.edge(st.s, outside), gravel = edge.type === 'verge' ? clamp((Math.abs(st.d) + CAR.half.wide - T.edge.gravelFrom) / (edge.offset - T.edge.gravelFrom), 0, 1) : 0;
-    const cap = lerp(CAR.grip, D.grip, st.slide) * G * (1 + T.boost.grip * st.boost + T.momentum.grip * st.rush) * lerp(1, 0.85, gravel), need = p.curvature * v * v, dir = Math.sign(st.slideAngle) || 1;
+    const cap = lerp(CAR.grip, D.grip * lerp(0.7, 1, feel.tight) + T.hard.grip * m.hard * feel.tight, st.slide) * G * (1 + T.boost.grip * st.boost + T.momentum.grip * st.rush) * lerp(1, 0.85, gravel), need = p.curvature * v * v, dir = Math.sign(st.slideAngle) || 1;
     const align = -Math.sin(st.yaw) * v * lerp(CAR.alignFree, CAR.alignSteering, Math.abs(steer)), into = need * dir / G, inBend = smoothstep(0, D.bendLoad, into);
     const gripping = st.lean * CAR.authority * G + need * CAR.follow + align;
-    const x = st.d + Math.sin(st.yaw) * v * D.holdAhead, held = -Math.sign(x) * D.hold * G * smoothstep(D.holdFrom, D.holdTo, Math.abs(x));
-    const sliding = need * D.follow + (st.lean * D.authority + dir * (Math.abs(st.slideAngle) - D.sweet) * D.angleTurn * inBend) * G + align + held;
+    const x = st.d + Math.sin(st.yaw) * v * D.holdAhead, held = -Math.sign(x) * (D.hold + T.hard.hold * m.hard * feel.tight) * G * smoothstep(D.holdFrom, D.holdTo, Math.abs(x));
+    const sliding = need * lerp(D.follow, 1, m.hard) + (st.lean * (D.authority + T.hard.steer * m.hard) * feel.tight + dir * (Math.abs(st.slideAngle) - D.sweet * feel.angle) * D.angleTurn * inBend) * G + align + held;
     const lat = clamp(lerp(gripping, sliding, st.slide), -cap, cap);
     st.grip = Math.max(Math.abs(lat), Math.abs(need)) / cap;
 
@@ -201,7 +205,7 @@ export function createCarSim(road: RoadQuery): TunedRideSim {
     a += G * CAR.engine * st.tuck * (1 - bite) * lerp(1, D.engineHand, hand) * Math.min(1, CAR.enginePower / Math.max(v, 1)) * lerp(1, D.engine, st.slide) - G * CAR.engineBrake * (1 - st.tuck) * (1 - st.slide) * smoothstep(0, 5, v);
     a += G * (CAR.boost.push * st.boost + T.momentum.push * st.rush * (1 - st.slide)) * (1 - st.brake);
     a -= CAR.brake * G * st.brake * lerp(1, 0.6, st.slide) * smoothstep(0, 3, v) + CAR.cornerScrub * G * (lat / G) ** 2 * (1 - st.slide);
-    a -= G * st.slide * (scrub * (D.slow + D.slowDeep * smoothstep(D.deep, D.max, a0) + D.slowStraight * (1 - inBend) + D.slowHand * hand) + D.overspeed * smoothstep(0, 0.4, over));
+    a -= G * st.slide * (scrub * (D.slow + D.slowDeep * smoothstep(D.deep * feel.angle, D.max * feel.angle, a0) * (1 - m.hard) + D.slowStraight * (1 - inBend) + D.slowHand * hand) + hardSlow(m.hard, into, feel) + D.overspeed * smoothstep(0, 0.4, over));
     a -= T.edge.gravelSlowing * G * gravel * smoothstep(0, 8, v);
     st.speed = Math.max(0, v + a * dt);
 

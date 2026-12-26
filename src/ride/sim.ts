@@ -2,6 +2,7 @@
 import type { Corner, EdgeType, GameEvent, InputState, ResetReason, RideSim, RideState, RoadQuery, RoadSample } from '../core/types.ts';
 import { createRideState, deriveWorld } from '../core/ride-state.ts';
 import { clamp, lerp, smoothstep } from '../core/noise.ts';
+import { driftFeel, type DriftFeel } from '../core/settings.ts';
 import { G, TUNING as T } from './tuning.ts';
 
 export interface TunedRideSim extends RideSim {
@@ -23,6 +24,17 @@ export function handling(st: Pick<RideState, 'tuck' | 'brake' | 'slide'>): { aut
 const toward = (v: number, target: number, step: number) => v + clamp(target - v, -step, step);
 const num = (v: number, lo: number, hi: number) => (Number.isFinite(v) ? clamp(v, lo, hi) : 0);
 
+/** How much a drift may dig in here, 0-1: held, steered into the bend, and the bend is tight. */
+export function digIn(road: RoadQuery, st: RideState, held: boolean, into: number, dir: number): number {
+  if (!held || !dir) return 0;
+  const H = T.hard, k = (q: number) => road.sample(Math.min(road.length, st.s + q)).curvature * dir;
+  return clamp(into / 0.6, 0, 1) * smoothstep(1 / H.wide, 1 / H.narrow, Math.max(k(0), k(st.speed * H.ahead)));
+}
+/** The new hardness after dt. */
+export const digging = (was: number, want: number, dt: number) => was + clamp(want - was, -dt / T.hard.outTime, dt / T.hard.inTime);
+/** Slowing, g, of a hard drift that came in too fast. `load` is what the bend asks for, g. */
+export const hardSlow = (hard: number, load: number, feel: DriftFeel) => hard * T.hard.slow * (2 - feel.keep) * smoothstep(T.hard.easy, T.hard.heavy, load);
+
 /** Where and how fast to carry on after a crash at s: before the bend, never further on than the crash. */
 export function respawnPoint(road: RoadQuery, s: number): { s: number; speed: number } {
   const R = T.respawn;
@@ -40,14 +52,14 @@ export function respawnPoint(road: RoadQuery, s: number): { s: number; speed: nu
 const freshMemory = () => ({
   lastSteer: 0, jerk: 0, warned: false,
   pushTime: 0, pushGap: 0,
-  slideHeld: false, slideLean: 0, slideTime: 0, slideClean: true, slideEntry: 0, slideBend: 0, hand: 0, rushing: false, burst: 0, waiting: 0, nearWait: 0, flight: 0, slideCorner: -1, tuckLock: 0,
+  slideHeld: false, slideLean: 0, slideTime: 0, slideClean: true, slideEntry: 0, slideBend: 0, hand: 0, hard: 0, rushing: false, burst: 0, waiting: 0, nearWait: 0, flight: 0, slideCorner: -1, tuckLock: 0,
   touching: 0, load: 0, near: [0, 0], nearLock: [-1, -1], sinceTouch: 9,
   crashSpeed: 0, finishSpeed: 0, respawned: false,
 });
 /** Kept through a respawn, so nothing is scored twice. */
 const freshRun = () => ({ banked: 0, slid: new Set<number>(), section: 0 });
 
-export function createRideSim(road: RoadQuery): TunedRideSim {
+export function createRideSim(road: RoadQuery, feel: DriftFeel = driftFeel({ tight: 1, angle: 1, keep: 1 })): TunedRideSim {
   const st: RideState = createRideState();
   const finishS = road.finish;
   let m = freshMemory(), run = freshRun(), p: RoadSample = road.sample(0);
@@ -168,7 +180,9 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
     st.slide = toward(st.slide, st.slideDir ? 1 : 0, dt / (st.slideDir ? S.inTime : S.outTime));
     const into = steer * m.slideLean;
     if (st.slideDir) m.slideTime += dt;
-    st.slideAngle = toward(st.slideAngle, st.slide * m.slideLean * (S.angle + S.angleSteer * into + S.handAngle * m.hand), 7 * dt);
+    // Letting the steering go for a moment, to trim the line, only eases it.
+    m.hard = digging(m.hard, digIn(road, st, input.slide, Math.max(into, into > -0.2 ? 0.35 : 0), st.slideDir), dt);
+    st.slideAngle = toward(st.slideAngle, st.slide * m.slideLean * Math.min(1.5, feel.angle * (S.angle + S.angleSteer * into + S.handAngle * m.hand + T.hard.angle * m.hard)), 7 * dt);
     m.hand = toward(m.hand, st.slideDir ? num(input.brake, 0, 1) * smoothstep(S.handFrom, S.handFull, st.speed) : 0, dt / T.brakeTime);
   }
 
@@ -272,7 +286,7 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
     st.lean = toward(st.lean, steer, (dt / lerp(Q.leanTimeSlow, Q.leanTimeFast, quick)) * (back ? Q.returnBoost : 1));
     const outside = st.d < 0 ? -1 : 1, edge = road.edge(st.s, outside);
     const gravel = edge.type === 'verge' ? clamp((Math.abs(st.d) - T.edge.gravelFrom) / (edge.offset - T.edge.gravelFrom), 0, 1) : 0;
-    const cap = (gripLimit(st) + T.slide.handGrip * G * m.hand * st.slide) * (1 + T.boost.grip * st.boost + T.momentum.grip * st.rush) * lerp(1, T.edge.gravelGrip, Math.min(1, gravel * 3));
+    const cap = (gripLimit(st) + (T.slide.handGrip * m.hand + (T.hard.grip * m.hard + T.grip.slide * 0.3) * feel.tight - T.grip.slide * 0.3) * G * st.slide) * (1 + T.boost.grip * st.boost + T.momentum.grip * st.rush) * lerp(1, T.edge.gravelGrip, Math.min(1, gravel * 3));
     const need = p.curvature * v * v;
     const align = -Math.sin(st.yaw) * v * lerp(Q.alignFree, Q.alignSteering, Math.abs(steer));
     const h = handling(st), S = T.slide, inBend = smoothstep(0, S.bendLoad, (need * m.slideLean) / G);
@@ -281,9 +295,9 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
     // Counts the bend just ahead too, so an early press does not cut across the inside before the road turns.
     // Once round a bend it lasts until the drift ends, so letting go late does not run you off the inside.
     const soon = road.sample(Math.min(road.length, st.s + v * S.insideSoon)).curvature * v * v;
-    const hold = -m.slideLean * st.slide * Math.max(inBend, smoothstep(0, S.bendLoad, (soon * m.slideLean) / G), smoothstep(0.1, 0.4, m.slideBend)) * S.insideHold * G * smoothstep(S.insideFrom, S.insideTo, inside);
-    const pullIn = m.slideLean * st.slide * inBend * S.outsideHold * G * smoothstep(S.outsideFrom, S.outsideTo, -inside);
-    const lat = clamp(st.lean * (h.authority + S.handSteer * G * m.hand * st.slide) + need * h.follow + align + hold + pullIn, -cap, cap);
+    const hold = -m.slideLean * st.slide * Math.max(inBend, smoothstep(0, S.bendLoad, (soon * m.slideLean) / G), smoothstep(0.1, 0.4, m.slideBend)) * (S.insideHold + T.hard.hold * m.hard) * G * smoothstep(S.insideFrom, S.insideTo, inside);
+    const pullIn = m.slideLean * st.slide * inBend * (S.outsideHold + T.hard.hold * m.hard * feel.tight) * G * smoothstep(S.outsideFrom, S.outsideTo, -inside);
+    const lat = clamp(st.lean * (h.authority * lerp(1, feel.tight, st.slide) + (S.handSteer * m.hand + T.hard.steer * m.hard * feel.tight) * G * st.slide) + need * lerp(h.follow, 1, m.hard * st.slide) + align + hold + pullIn, -cap, cap);
     st.grip = Math.max(Math.abs(lat), Math.abs(need)) / cap;
 
     // Push-off kicks from a standstill or a near stop.
@@ -304,7 +318,7 @@ export function createRideSim(road: RoadQuery): TunedRideSim {
     a -= T.brake.slowing * G * st.brake * smoothstep(0, T.brake.fadeSpeed, v);
     // A drift round a bend keeps its speed. Across a straight it scrubs, and so does going too fast even for a drift.
     const over = clamp(Math.abs(need) / cap - 1, 0, 1);
-    a -= G * st.slide * (lerp(T.slide.slowStraight, T.slide.slowBend, inBend) + T.slide.overspeed * smoothstep(0, 0.4, over) + T.slide.handSlow * m.hand);
+    a -= G * st.slide * (lerp(T.slide.slowStraight, T.slide.slowBend, inBend) + T.slide.overspeed * smoothstep(0, 0.4, over) + T.slide.handSlow * m.hand + hardSlow(m.hard, Math.abs(need) / G, feel));
     a -= T.edge.gravelSlowing * G * gravel * smoothstep(0, 8, v);
     st.speed = Math.max(0, v + a * dt); // no cap: air drag sets the limit
 

@@ -177,6 +177,9 @@ function outside(x: number, z: number): number {
   return Math.abs(l.d) - road.extent(l.s, l.d < 0 ? -1 : 1);
 }
 const hair = road.sections.find((q) => q.id === 'switchbacks' || q.id === 'hairpins' || q.id === 'stack')!, TAIL = made ? 90 : 260; // the hairpin section runs on straight for its last TAIL metres
+/** Among stacked bends: `inner` metres inside the ends of the stretch. The pass has several such stretches, so there it goes by the bends themselves. */
+const tightBends = road.corners.filter((c) => c.radius < 40);
+const stacked = (s: number, from: number, to: number) => (track.id === 'pass' ? tightBends.some((c) => s > c.start - 110 + from && s < c.end + 110 - to) : s > hair.start + 40 + from && s < hair.end - TAIL - to);
 function lockTo(g: Grid): Lock {
   const fixed = new Uint8Array(g.h.length), height = new Float32Array(g.h.length), margin = g.cell * 0.8;
   each(g, (x, z, k) => {
@@ -185,7 +188,7 @@ function lockTo(g: Grid): Lock {
     const side = l.d < 0 ? -1 : 1, a = Math.abs(l.d), ext = road.extent(l.s, side);
     if (a > ext + margin) return;
     // Between stacked hairpin legs the two shoulder shapes contradict each other by up to 50 m: hold only the inner part, let the rest settle between them.
-    if (l.s > hair.start + 40 && l.s < hair.end - TAIL && a > Math.max(road.edge(l.s, side).offset + 3.5, ext * 0.3)) return;
+    if (stacked(l.s, 0, 0) && a > Math.max(road.edge(l.s, side).offset + 3.5, ext * 0.3)) return;
     const base = road.sample(l.s).y - road.sample(l.s).grade * l.over;
     let y = road.shoulderHeight(l.s, l.d) + (l.over ? base - road.sample(l.s).y : 0);
     // Cells next to the lane stay below it, or interpolation would lift rock walls into the road.
@@ -234,10 +237,10 @@ function shoulders(g: Grid, lock: Lock) {
 }
 /** Low knolls only between the hairpin legs, so the rider sees the next bend below. */
 function calmHairpins(g: Grid, lock: Lock) {
-  const legs = Array.from({ length: Math.ceil((hair.end - hair.start) / 6) }, (_, i) => road.sample(hair.start + i * 6));
+  const legs = (track.id === 'pass' ? Array.from({ length: Math.floor(road.length / 6) }, (_, i) => i * 6).filter((s) => stacked(s, 0, 0)) : Array.from({ length: Math.ceil((hair.end - hair.start) / 6) }, (_, i) => hair.start + i * 6)).map((s) => road.sample(s));
   each(g, (x, z, k) => {
     if (lock.fixed[k] || (!made && (z > -3180 || z < -3600)) || !nearMask(x, z)) return;
-    const l = locate(x, z); if (Math.abs(l.d) > 60 || l.s < hair.start + 60 || l.s > hair.end - TAIL + 30) return;
+    const l = locate(x, z); if (Math.abs(l.d) > 60 || !stacked(l.s, 20, -30)) return;
     let w = 0, y = 0; for (const p of legs) { const q = 1 / (1 + ((p.x - x) ** 2 + (p.z - z) ** 2) ** 1.5); w += q; y += q * p.y; }
     const top = y / w + 7 + Math.max(0, Math.abs(l.d) - 32) * 1.5; if (g.h[k] > top - 5) g.h[k] = Math.min(g.h[k], -smax(-g.h[k], -top, 10));
   });

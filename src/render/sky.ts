@@ -22,6 +22,8 @@ export function setAtmosphere(v: AtmosphereValues): void {
   atmo.sunColor.value.setRGB(...v.sunColor); atmo.haze.value = v.hazeDensity; atmo.lamps.value = v.lamps; atmo.sunIntensity.value = v.sunIntensity;
 }
 
+/** How dark the sky is, 0 at sunset to 1 at night: brings out the stars and the moon. */
+export const nightfall: N = smoothstep(0.075, 0.018, (atmo.zenith as N).g);
 /** The full moon hangs over the city, twice as large as life. Same side as the light in pipeline.ts. */
 const MOON = vec3(...track.rays).normalize() as N, MOON_EDGE = Math.cos(0.040);
 /** Sky without clouds. Cheap: also used for haze and wet reflections. */
@@ -48,8 +50,8 @@ export const skyFull: N = Fn(([dir]: [N]) => {
     const q: N = dir.normalize().mul(78), cell: N = q.floor(), h: N = cell.dot(vec3(12.9898, 78.233, 37.719)).sin().mul(43758.5453).fract(), spot: N = q.fract().sub(vec3(0.5).add(vec3(h.mul(7).fract(), h.mul(13).fract(), h.mul(29).fract()).sub(0.5).mul(0.4))).length();
     const star: N = smoothstep(0.17, 0.05, spot).mul(smoothstep(0.80, 1.0, h).pow(2)).mul(smoothstep(0.03, 0.30, dir.y)), m: N = dir.normalize().dot(MOON), face: N = smoothstep(MOON_EDGE - 0.00006, MOON_EDGE + 0.00004, m);
     const seas: N = smoothstep(-0.15, 0.35, mx_fractal_noise_float(dir.normalize().mul(38).add(4.2), 3, 2.1, 0.5)), halo: N = m.max(0).pow(900).mul(0.40).add(m.max(0).pow(60).mul(0.10));
-    const night: N = mix(base.add(vec3(0.75, 0.85, 1.1).mul(star).mul(1.3)), lit.mul(0.95).add(vec3(0.20, 0.26, 0.42).mul(m.max(0).pow(14)).mul(0.35)), cover.mul(0.75)).add(vec3(0.55, 0.72, 1.1).mul(halo));
-    return mix(mix(night, mix(vec3(1.55, 1.50, 1.32), vec3(0.98, 1.0, 1.02), seas), face), base.mul(0.80), smoothstep(0.0015, -0.0015, dir.y));
+    const night: N = mix(base.add(vec3(0.75, 0.85, 1.1).mul(star).mul(1.3).mul(nightfall)), lit.mul(0.95).add(vec3(0.20, 0.26, 0.42).mul(m.max(0).pow(14)).mul(0.35).mul(nightfall)), cover.mul(0.75)).add(vec3(0.55, 0.72, 1.1).mul(halo).mul(nightfall));
+    return mix(mix(night, mix(vec3(1.55, 1.50, 1.32), vec3(0.98, 1.0, 1.02), seas), face.mul((nightfall as N).mul(0.7).add(0.3))), base.mul(0.80), smoothstep(0.0015, -0.0015, dir.y));
   }
   // The sun itself, half melted into the haze, and the sea running on to the horizon beyond the water mesh.
   const near: N = dir.normalize().dot(atmo.glowDir as N), sun = smoothstep(0.99962, 0.99978, near).mul(9).add(smoothstep(0.985, 1, near).pow(3).mul(0.9));

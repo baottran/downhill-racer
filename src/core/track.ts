@@ -29,8 +29,8 @@ export const TRACKS: Record<TrackId, Track> = {
     galleries: [[1240, 1410], [2290, 2480], [3000, 3200], [4910, 5110]], street: [5350, 5975], hairpins: 3420 },
   bay: { id: 'bay', name: 'Golden Gate', place: 'San Francisco, sunset', key: 'bay.steep', terrain: '/data/bay.bin', demo: 2480, glow: [0.62, 0.085, -0.78], rays: [0.62, 0.115, -0.78], snow: false,
     galleries: [], street: [4390, 5880], hairpins: 3300 },
-  pass: { id: 'pass', name: 'Tokyo Pass', place: 'Japan, spring night', key: 'pass', terrain: '/data/pass.bin', demo: 1960, glow: [0.86, 0.05, -0.50], rays: [0.62, 0.30, -0.78], snow: false, night: true,
-    galleries: [], street: [3000, 5440], lanterns: [[40, 1000]], hairpins: 2960 },
+  pass: { id: 'pass', name: 'Tokyo Pass', place: 'Japan, sunset to night', key: 'pass.iroha', terrain: '/data/pass.bin', demo: 3700, glow: [0.86, 0.05, -0.50], rays: [0.62, 0.30, -0.78], snow: false, night: true,
+    galleries: [], street: [4480, 5560], lanterns: [[40, 965], [5590, 6240]], hairpins: 1040 },
 };
 
 /** The order in the menu, and the number each one is saved under. */

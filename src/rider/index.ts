@@ -1,11 +1,12 @@
 // The rider: a posed, suited figure on a longboard, with sparks from the glove.
 import * as THREE from 'three/webgpu';
-import type { FrameInfo, RoadQuery, RoadSample, System, Vec3 } from '../core/types.ts';
+import type { FrameInfo, RoadQuery, RoadSample, System, Vec3, RideState } from '../core/types.ts';
 import { clamp } from '../core/noise.ts';
 import type { View } from '../render/pipeline.ts';
 import { buildBoard } from './board.ts';
 import { buildFigure, paintedMaterial } from './figure.ts';
 import { createMotion, type Motion } from './motion.ts';
+import { track } from '../core/track.ts';
 import { createSparks } from './sparks.ts';
 import { createRig, type Rig } from './skeleton.ts';
 
@@ -18,7 +19,9 @@ export function createRider(view: Pick<View, 'world'>, road?: RoadQuery): RiderS
   const body = new THREE.SkinnedMesh(buildFigure(rig.joints), material);
   body.bindMode = THREE.DetachedBindMode; body.bind(rig.skeleton, new THREE.Matrix4()); body.castShadow = body.receiveShadow = true; body.frustumCulled = false;
   root.add(body, board.mesh); view.world.add(root);
-  const sparks = createSparks(view.world);
+  const sparks = createSparks(view.world), foot = new THREE.Vector3();
+  /** On the pass the hands are bare, so the sparks come from the trucks under the board. */
+  const under = (r: RideState) => foot.set(r.position.x, r.position.y, r.position.z).addScaledVector(r.forward as THREE.Vector3, -0.12).addScaledVector(r.right as THREE.Vector3, -0.3 * Math.sign(r.slideAngle));
   const m = new THREE.Matrix4(), f = new THREE.Vector3(), glove = new THREE.Vector3(), hit = new THREE.Vector3();
   let sample: RoadSample | undefined, still = 0;
   const count = (g: THREE.BufferGeometry) => g.index!.count / 3;
@@ -35,8 +38,8 @@ export function createRider(view: Pick<View, 'world'>, road?: RoadQuery): RiderS
       motion.update(ride, dt, still, bend); board.update(motion.deck, motion.base, motion.steer, motion.spin); root.updateMatrixWorld();
       if (paused) return;
       glove.copy(motion.glove).applyQuaternion(root.quaternion).add(root.position);
-      let source: Vec3 = glove;
-      if (motion.planted > 0.6 && ride.speed > 3) sparks.glove(glove, ride, motion.planted * clamp(ride.speed / 14, 0.25, 1), dt, still);
+      let source: Vec3 = track.id === 'pass' ? under(ride) : glove;
+      if (motion.planted > 0.6 && ride.speed > 3) sparks.glove(source, ride, motion.planted * clamp(ride.speed / 14, 0.25, 1), dt, still);
       for (const e of events) if (e.type === 'scrape' && e.edge === 'rail') {
         hit.copy(root.position).addScaledVector(ride.right as THREE.Vector3, e.side * Math.min(0.6, e.side > 0 ? ride.clearRight : ride.clearLeft)).addScaledVector(ride.up as THREE.Vector3, 0.55);
         sparks.rail(hit, ride, e.side, e.force); if (motion.planted <= 0.6) source = hit;

@@ -95,6 +95,18 @@ export const TUNING = {
     tuckDelay: 0.1,
   },
 
+  /** The hard drift, for board and car: hold Space and keep steering into a tight bend, and it digs in.
+   *  Only bends tighter than `wide` metres call for it, fully at `narrow`. */
+  hard: {
+    wide: 75, narrow: 38, ahead: 0.35,
+    /** Seconds to dig in and to let go. */
+    inTime: 0.25, outTime: 0.4,
+    /** At full: extra grip, steering and help staying off the edges, g, and extra angle, rad. */
+    grip: 4.2, steer: 0.5, hold: 2.5, angle: 0.22,
+    /** Slowing, g, for coming in too fast: from nothing at `easy` g of bend to all of it at `heavy`. */
+    slow: 1.9, easy: 2.6, heavy: 5.5,
+  },
+
   /** Two phases. A burst when you leave a drift (longer drift, longer burst) or skim something solid; and full flight,
    *  which a held tuck reaches after a moment and keeps until you leave the tuck. */
   boost: {

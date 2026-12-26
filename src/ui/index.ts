@@ -26,9 +26,10 @@ export interface Ui extends System {
 const MPH = 2.23694;
 const KEYS = [['W', 'Tuck, go faster'], ['A D', 'Steer'], ['Space', 'Hold and steer to drift, let go to boost'], ['S', 'Brake, or tighten a drift'], ['Esc', 'Pause'], ['R', 'Restart']];
 const PAD = 'Controller: right trigger tucks, left trigger brakes, A drifts.';
-const CAR_KEYS = [['W', 'Throttle, and keeps a drift going'], ['A D', 'Steer. In a drift: in for more angle, away to straighten'], ['Space', 'Handbrake: tap and steer to start a drift'], ['S', 'Brake. Tap it while turning in to kick the tail out'], ['Esc', 'Pause'], ['R', 'Restart']];
+const CAR_KEYS = [['W', 'Throttle, and keeps a drift going'], ['A D', 'Steer. In a drift: in for more angle, away to straighten'], ['Space', 'Handbrake: tap and steer to drift, hold it for a hard drift'], ['S', 'Brake. Tap it while turning in to kick the tail out'], ['Esc', 'Pause'], ['R', 'Restart']];
 const CAR_PAD = 'Controller: right trigger throttle, left trigger brakes, A handbrake.';
 const SLIDERS: [keyof SettingsValues, string, string, number, number][] = [
+  ['tight', 'How tight it turns', 'Drift', 0.5, 1.5], ['angle', 'How far sideways', 'Drift', 0.5, 1.5], ['keep', 'Speed kept in hard drifts', 'Drift', 0.5, 1.5],
   ['blur', 'Speed blur and streaks', 'Motion', 0, 1.3], ['shake', 'Camera shake', 'Motion', 0, 1.5], ['roll', 'Camera lean', 'Motion', 0, 1.5], ['fov', 'View widening', 'Motion', 0, 1.3],
   ['master', 'Overall', 'Sound', 0, 1], ['effects', 'Wind and board', 'Sound', 0, 1], ['music', 'Music', 'Sound', 0, 1],
   ['quality', 'Graphics quality', 'Picture', 0, 2], ['resolution', 'Sharpness (lower runs faster)', 'Picture', 0.5, 1],
@@ -37,13 +38,13 @@ const SLIDERS: [keyof SettingsValues, string, string, number, number][] = [
 const HINTS: [number, number, string][] = [
   [2, 60, 'Hold <kbd>W</kbd> to tuck and pick up speed'], [75, 175, 'Steer with <kbd>A</kbd> <kbd>D</kbd>'],
   [300, 440, 'Hold <kbd>Space</kbd> and steer to drift. Let go to boost'], [820, 960, 'Ride fast and clean to fill the bar under your speed'],
-  [track.hairpins, track.hairpins + 150, 'Hairpins: drift early. <kbd>S</kbd> while drifting turns tighter'],
+  [track.hairpins, track.hairpins + 150, 'Hairpins: hold <kbd>Space</kbd> and keep steering in for a hard drift'],
 ];
 
 const CAR_HINTS: [number, number, string][] = [
   [2, 60, 'Hold <kbd>W</kbd> for throttle'], [75, 175, 'Steer with <kbd>A</kbd> <kbd>D</kbd>'],
   [300, 440, 'Tap <kbd>Space</kbd> and steer into the bend, then stay on <kbd>W</kbd>'], [560, 720, 'Steer away from the bend to straighten up and boost out'],
-  [track.hairpins, track.hairpins + 150, 'Hairpins: brake, then throw it sideways early'],
+  [track.hairpins, track.hairpins + 150, 'Hairpins: hold <kbd>Space</kbd> and keep steering in for a hard drift'],
 ];
 
 export function createUi(parent: HTMLElement, road: RoadQuery, settings: Settings, act: UiActions): Ui {
@@ -84,12 +85,12 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
     row.append(name, input, out); $('.sliders').appendChild(row); sliders.set(key, input);
   }
   const styles = document.createElement('div'); styles.className = 'pick styles'; styles.setAttribute('role', 'group'); styles.setAttribute('aria-label', 'Drawing style');
-  styles.innerHTML = ['Realistic', 'Cartoon', 'Manga'].map((n, i) => `<button data-style="${i}">${n}</button>`).join('');
+  styles.innerHTML = ['Realistic', 'Cartoon', 'Manga', 'Watercolor'].map((n, i) => `<button data-style="${i}">${n}</button>`).join('');
   { const h = document.createElement('h3'); h.textContent = 'Drawing style'; $('.sliders').append(h, styles); }
   const race = document.createElement('label'), tick = document.createElement('input'); race.className = 'tick'; tick.type = 'checkbox'; race.append('Race the ghost of your best run', tick);
   { const h = document.createElement('h3'); h.textContent = 'Racing'; $('.sliders').append(h, race); }
   tick.addEventListener('change', () => settings.set({ ghost: +tick.checked }));
-  const unwatch = settings.watch((v) => { tick.checked = v.ghost > 0; for (const b of styles.querySelectorAll('button')) b.setAttribute('aria-pressed', String(+b.dataset.style! === v.cartoon)); el.classList.toggle('manga', v.cartoon > 1); for (const [k, i] of sliders) { i.value = String(v[k]); (i.nextElementSibling as HTMLOutputElement).value = k === 'quality' ? quality(v).name : `${Math.round(v[k] * 100)}%`; } });
+  const unwatch = settings.watch((v) => { tick.checked = v.ghost > 0; for (const b of styles.querySelectorAll('button')) b.setAttribute('aria-pressed', String(+b.dataset.style! === v.cartoon)); el.classList.toggle('manga', v.cartoon === 2); el.classList.toggle('wash', v.cartoon === 3); for (const [k, i] of sliders) { i.value = String(v[k]); (i.nextElementSibling as HTMLOutputElement).value = k === 'quality' ? quality(v).name : `${Math.round(v[k] * 100)}%`; } });
   const MOTION = ['blur', 'shake', 'roll', 'fov'] as const, motion = (v: Partial<SettingsValues>) => settings.set(Object.fromEntries(MOTION.map((k) => [k, v[k] ?? DEFAULTS[k]])));
 
   // ---- Best times ----
@@ -130,7 +131,7 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
   // Manga: sounds drawn as big ragged letters, tilted, near the edge of the picture. Placed in turn, so two never land on each other.
   let shouts = 0, shoutAt = -9;
   function shout(text: string, now: number, wait = 0.9): void {
-    if (settings.values.cartoon < 2 || now - shoutAt < wait) return; shoutAt = now;
+    if (settings.values.cartoon !== 2 || now - shoutAt < wait) return; shoutAt = now;
     const p = document.createElement('div'), k = shouts++ % 4; p.className = 'shout'; p.setAttribute('aria-hidden', 'true');
     p.innerHTML = [...text].map((c, i) => `<i style="font-size:${(1 + i * 0.16).toFixed(2)}em;transform:rotate(${[-7, 5, -3, 8][(i + k) % 4]}deg) translateY(${[0, -9, 5, -4][(i + k) % 4]}%)">${c}</i>`).join('');
     Object.assign(p.style, [{ left: '5%', top: '20%', rotate: '-11deg' }, { right: '5%', top: '24%', rotate: '9deg' }, { left: '6%', bottom: '24%', rotate: '7deg' }, { right: '6%', bottom: '28%', rotate: '-9deg' }][k]);

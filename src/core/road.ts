@@ -36,24 +36,30 @@ const BAY: SectionDef[] = [
   { id: 'bridge', name: 'Golden Gate', kmh: 128, grade: 0.07, pieces: [
     S(60), T(65, 75), S(90), { straight: BRIDGE, grade: 0.035, bridge: true }, { straight: 40, grade: 0.04 }, { turn: -15, radius: 220, grade: 0.05 }, { straight: 250, grade: 0.05 }] },
 ];
-/** A mountain pass above Tokyo. The city lies to the right (+x) all the way; the overlook runs straight out towards it before the road drops down the face in six stacked bends. */
+/** Same piece, on its own slope. */
+const at = (grade: number, p: Piece): Piece => ({ ...p, grade });
+/** Bends stacked down a face: right and left in turn, easing for each bend and dropping away after it. */
+const zigzag = (n: number, turn: number, legs: number[], easy: number, steep: number): Piece[] =>
+  Array.from({ length: n }, (_, i) => [at(easy, T(i % 2 ? -turn : turn, 24)), at(steep, S(legs[i % legs.length]))]).flat();
+/** A mountain pass above Tokyo, laid out like Irohazaka: a run in, one zigzag, a tall stack, four quick ones, an open traverse, a last zigzag and a fast way out.
+ *  The city lies to the right (+x). The slope keeps changing: a crest, then a pitch that falls away, so it always feels downhill. */
 const PASS: SectionDef[] = [
-  { id: 'shrine', name: 'Lantern Shrine', kmh: 90, grade: 0.085, pieces: [
-    S(90), T(-20, 150), S(60), T(45, 110), S(70), T(-55, 95), S(60), T(50, 105), S(80), T(-40, 120), S(60), T(30, 130), S(110)] },
-  { id: 'blossom', name: 'Blossom Road', kmh: 104, grade: 0.08, pieces: [
-    S(60), T(-50, 130), S(90), T(60, 120), S(80), T(-55, 110), S(100), T(45, 140), S(150)] },
-  { id: 'overlook', name: 'Tokyo Overlook', kmh: 112, grade: 0.075, pieces: [
-    S(60), T(50, 110), S(400), T(-75, 72), S(90), T(35, 110), S(70), T(-20, 130), S(80)] },
-  { id: 'stack', name: 'Stacked Hairpins', kmh: 86, grade: 0.09, pieces: [
-    S(60), T(160, 24), S(135), T(-160, 24), S(145), T(160, 24), S(135), T(-160, 24), S(145), T(160, 24), S(135), T(-160, 24), S(120)] },
-  { id: 'valley', name: 'Valley Mist', kmh: 130, grade: 0.07, pieces: [
-    S(60), T(-35, 180), S(150), T(40, 150), S(140), T(-30, 200), S(150), T(25, 160), S(340)] },
+  { id: 'shrine', name: 'Lantern Shrine', kmh: 98, grade: 0.11, pieces: [
+    S(90), T(-20, 150), S(60), T(45, 110), at(0.085, S(70)), at(0.14, T(-55, 95)), at(0.14, S(60)), T(50, 105), at(0.085, S(80)), at(0.145, T(-40, 120)), at(0.145, S(60)), at(0.09, T(-18, 130)), S(100)] },
+  { id: 'blossom', name: 'Blossom Road', kmh: 96, grade: 0.11, pieces: [
+    at(0.14, S(30)), at(0.14, T(-32, 130)), at(0.09, S(60)), ...zigzag(2, 165, [140, 100], 0.08, 0.145), at(0.09, T(62, 110)), at(0.14, S(110)), at(0.11, T(-62, 110)), at(0.09, S(40))] },
+  { id: 'stack', name: 'Stacked Hairpins', kmh: 84, grade: 0.12, pieces: [
+    ...zigzag(6, 165, [150, 140], 0.08, 0.145), ...zigzag(4, 150, [62, 62], 0.085, 0.13)] },
+  { id: 'overlook', name: 'Tokyo Overlook', kmh: 112, grade: 0.11, pieces: [
+    at(0.08, T(108, 60)), at(0.075, S(90)), at(0.15, S(190)), at(0.10, S(120)), at(0.14, T(-75, 80)), at(0.14, S(80)), at(0.09, T(-30, 110)), at(0.10, S(70))] },
+  { id: 'valley', name: 'Bamboo Valley', kmh: 118, grade: 0.10, pieces: [
+    ...zigzag(4, 160, [105, 95], 0.08, 0.14), at(0.10, T(95, 90)), at(0.14, S(140)), at(0.10, T(-35, 160)), at(0.13, S(130)), T(35, 160), at(0.12, S(110)), at(0.07, T(-20, 200)), at(0.06, S(290))] },
 ];
 /** end: height of the road at the finish, above the water. from: where the road starts. tight: metres left out of the hairpin section at either end. */
 const DESIGNS: Record<TrackId, { sections: SectionDef[]; end: number; from: [number, number]; hair: Section['id']; tight: [number, number] }> = {
   fjord: { sections: FJORD, end: 7, from: [0, 0], hair: 'hairpins', tight: [30, 260] },
   bay: { sections: BAY, end: 24, from: [3200, 200], hair: 'switchbacks', tight: [30, 90] },
-  pass: { sections: PASS, end: 26, from: [0, 300], hair: 'stack', tight: [30, 90] },
+  pass: { sections: PASS, end: 26, from: [0, 300], hair: 'stack', tight: [30, 0] },
 };
 
 /** The names of each track's areas, in order, without building the road. */
@@ -108,7 +114,9 @@ export function createRoad(id: TrackId = track.id): RoadQuery {
   const rawK = Float64Array.from(kappa);
   // Tight bends get short entries, fast bends long ones.
   const hair = sections.find((q) => q.id === design.hair)!;
-  const ease = (i: number) => (i > hair.start + design.tight[0] && i < hair.end - design.tight[1] ? 5 : 11);
+  const sharp = new Uint8Array(N); // the pass has tight bends all over
+  if (id === 'pass') for (let i = 0; i < N; i++) if (Math.abs(rawK[i]) > 1 / 40) sharp.fill(1, Math.max(0, i - 14), i + 15);
+  const ease = (i: number) => (id === 'pass' ? (sharp[i] ? 5 : 11) : i > hair.start + design.tight[0] && i < hair.end - design.tight[1] ? 5 : 11);
   const K = blur(blur(rawK, ease), ease);
   const G = blur(blur(Float64Array.from(grades), () => 30), () => 30);
 
@@ -187,11 +195,16 @@ export function createRoad(id: TrackId = track.id): RoadQuery {
       return side === (Math.sin(at(HD, s)) > 0 ? -1 : 1) ? 'rail' : 'rock';
     }
     if (sec.id === 'bridge') return s < span![1] + 24 && (side > 0 || s > span![0] - 60) ? 'rail' : 'verge';
-    // The pass: mountain on the left, the city on the right.
-    if (sec.id === 'shrine') return 'verge';
-    if (sec.id === 'blossom') return side < 0 ? 'verge' : within(t, 330, 420) || within(t, 640, 730) ? 'rail' : 'verge';
-    if (sec.id === 'overlook') return side < 0 ? (within(t, 620, 860) ? 'rock' : 'verge') : t < 60 ? 'verge' : within(t, 110, 720) ? 'blocks' : 'rail';
-    if (sec.id === 'valley') return side < 0 ? (within(t, 60, 260) ? 'rock' : 'verge') : t < 330 ? 'rail' : 'verge';
+    // The pass: mountain on the left, the city on the right. In the zigzags the downhill side is whichever faces down the valley (-z).
+    if (id === 'pass') {
+      const bend = corners.find((c) => c.radius < 40 && s > c.start - 12 && s < c.end + 12);
+      if (bend) return side === -bend.dir ? 'rail' : 'verge';
+      if (sec.id === 'stack' || corners.some((c) => c.radius < 40 && s > c.start - 90 && s < c.end + 90)) return side === (Math.sin(at(HD, s)) > 0 ? -1 : 1) ? 'rail' : sec.id === 'blossom' ? 'verge' : 'rock';
+      if (sec.id === 'shrine') return 'verge';
+      if (sec.id === 'blossom') return 'verge';
+      if (sec.id === 'overlook') return side < 0 ? (t < 420 ? 'verge' : 'rock') : within(t, 120, 520) ? 'blocks' : 'rail';
+      return side < 0 ? 'verge' : len - t > 620 ? 'rail' : 'verge';
+    }
     if (sec.id === 'summit') return side > 0 && within(t, 560, 700) ? 'blocks' : 'snow';
     if (sec.id === 'sweepers') {
       if (side < 0) return within(t, 420, 760) ? 'rock' : t < 60 ? 'snow' : 'verge';
@@ -201,8 +214,8 @@ export function createRoad(id: TrackId = track.id): RoadQuery {
       if (side < 0) return 'rock';
       return within(t, 300, 390) || within(t, 1010, 1100) ? 'blocks' : within(t, 700, 760) ? 'drop' : 'rail';
     }
-    if (sec.id === 'hairpins' || sec.id === 'stack') {
-      if (t > len - (sec.id === 'stack' ? 110 : 300)) return side < 0 ? 'verge' : 'rail';
+    if (sec.id === 'hairpins') {
+      if (t > len - 300) return side < 0 ? 'verge' : 'rail';
       // Rail along the downhill side of every leg and round the outside of every bend.
       const h = at(HD, s);
       const facing = Math.cos(h) >= 0 ? 1 : -1; // legs going -z have the valley on the right

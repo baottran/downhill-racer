@@ -118,7 +118,7 @@ function coastGround(base: N, rockiness: N, relief: N, far: boolean): { color: N
   return { color: mix(mix(wild, moss, underTrees), streets, town).mul(shore.mul(0.75).add(0.25)).mul(skyVisibility.mul(0.25).add(0.75)), normal: rough, cover: float(0), rock: steep.max(rockiness) };
 }
 /** Where petals lie: along the cherry trees of the pass, thinning out away from the road. 0-1. */
-export const petals: N = track.night ? Fn(() => { const p: N = worldPos; return smoothstep(-640, -740, p.z).mul(smoothstep(-1640, -1500, p.z)).mul(smoothstep(-420, -250, p.x)).mul(smoothstep(190, 40, p.x)); })().toVar() : float(0);
+export const petals: N = track.night ? Fn(() => { const p: N = worldPos; return smoothstep(-570, -650, p.z).mul(smoothstep(-1150, -1060, p.z)).mul(smoothstep(-500, -390, p.x)).mul(smoothstep(90, -10, p.x)); })().toVar() : float(0);
 /** Single petals, about a hand apart, where `petals` is high. */
 export const petalSpecks = (share: N): N => { const q: N = (worldPos as N).xz.mul(5.5), id = q.floor(), h: N = fract(id.dot(vec2(12.9898, 78.233)).sin().mul(43758.5453)), at = q.fract().sub(vec2(h.mul(9).fract(), h.mul(17).fract()).mul(0.5).add(0.25)); return step(share.oneMinus(), h).mul(smoothstep(0.24, 0.14, at.length())); };
 /** 1 in the city, 0 on the mountain and in the fields at its foot. */
@@ -144,7 +144,7 @@ function passGround(base: N, rockiness: N, relief: N, far: boolean): { color: N;
   const wild = mix(mix(green, wood, distant.mul(0.75)), stone, steep), snowy = smoothstep(980, 1240, p.y.add(big.w.sub(0.5).mul(420)).add(broad.sub(0.5).mul(260)));
   let c: N = mix(wild, litter, (underTrees as N).mul(steep.oneMinus()));
   c = mix(c, vec3(0.74, 0.44, 0.53), lie.mul(0.55).max(far ? 0 : petalSpecks((petals as N).mul(0.55)).mul(0.9)).mul(steep.oneMinus()));
-  c = mix(c, vec3(0.012, 0.018, 0.034), pond); c = mix(c, vec3(0.032, 0.032, 0.040), town); c = mix(c, vec3(0.62, 0.70, 0.86), snowy);
+  c = mix(c, vec3(0.012, 0.018, 0.034), pond); c = mix(c, vec3(0.032, 0.032, 0.040), town); c = mix(c, vec3(0.90, 0.93, 1.0), snowy);
   return { color: c.mul(skyVisibility.mul(0.25).add(0.75)), normal: mix(rough, n, pond.max(town)).normalize(), cover: float(0), rock: steep };
 }
 function winterGround(base: N, rockiness: N, snow: N, relief: N, far: boolean): { color: N; normal: N; cover: N; rock: N } {

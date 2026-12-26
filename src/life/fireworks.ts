@@ -1,11 +1,11 @@
-// Fireworks over the strait once the finish line is crossed. Every spark is worked out on the graphics card from its burst's age.
+// Fireworks over the last stretch of every race, and over the strait once the bridge finish is crossed. Every spark is worked out on the graphics card from its burst's age.
 import * as THREE from 'three/webgpu';
 import { float, instancedBufferAttribute, int, mix, smoothstep, uniformArray, uv, varying, vec3 } from 'three/tsl';
 import type { FrameInfo, RoadQuery } from '../core/types.ts';
 import { rng } from '../core/noise.ts';
-import { SHOW } from '../core/show.ts';
+import { ShowClock } from '../core/show.ts';
 import type { View } from '../render/pipeline.ts';
-import { lightOnly, type N } from './kit.ts';
+import { lightOnly, type N } from '../bay/kit.ts';
 
 const SLOTS = 12, SPARKS = 96, TAIL = 6, RISE = 1.0, LIFE = 3.2;
 const HUES = [[1.0, 0.07, 0.05], [0.06, 0.38, 1.0], [1.0, 0.50, 0.05], [0.08, 0.90, 0.22], [1.0, 0.10, 0.62]], GOLD = [1.0, 0.52, 0.10];
@@ -33,13 +33,14 @@ export function createFireworks(view: View, road: RoadQuery) {
   const spot: N = smoothstep(1, 0, (uv() as N).sub(0.5).mul(2).length()); m.colorNode = mix(tint, vec3(1, 0.93, 0.8), flash.mul(0.75).add(spot.pow(5).mul(0.35)).clamp()).mul(flash.mul(4).add(2.1)); m.opacityNode = spot.pow(0.8).mul(strength).mul(1.7).clamp(); m.mrtNode = lightOnly;
   const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), m, n), I = new THREE.Matrix4(); for (let i = 0; i < n; i++) mesh.setMatrixAt(i, I);
   const o = road.sample(road.finish), h = o.heading; mesh.position.set(o.x, o.y, o.z); mesh.frustumCulled = false; mesh.renderOrder = 5; mesh.name = 'fireworks'; mesh.visible = false; view.world.add(mesh);
-  let since = 0, next = 0;
+  const clock = new ShowClock(road.finish, !!road.span); let turn = 0, on = false;
   return { update({ dt, ride, paused }: FrameInfo) {
-    if (ride.mode !== 'finished') { if (since) { since = next = 0; for (const a of at) a.w = 99; mesh.visible = false; } return; }
-    if (paused) return; mesh.visible = true; since += dt; for (const a of at) a.w += dt;
-    for (; next < SHOW.length && SHOW[next].t - RISE < since; next++) {
-      const b = SHOW[next], i = next % SLOTS, c = b.kind === 2 ? GOLD : HUES[b.hue];
-      at[i].set(Math.sin(h) * b.ahead + Math.cos(h) * b.right, b.up, -Math.cos(h) * b.ahead + Math.sin(h) * b.right, since - b.t); look[i].set(c[0], c[1], c[2], b.kind * 1000 + b.size);
-    }
+    if (paused) return; for (const a of at) a.w += dt;
+    const was = on; on = clock.step(ride, dt, RISE, (b, ending) => {
+      // At the bridge everything is placed from the finish line; on the way, from the rider, along the way the road is heading.
+      const i = turn++ % SLOTS, c = b.kind === 2 ? GOLD : HUES[b.hue], from = ending ? o : road.sample(ride.s), g = ending ? h : road.sample(ride.s + 120).heading;
+      at[i].set(from.x - o.x + Math.sin(g) * b.ahead + Math.cos(g) * b.right, from.y - o.y + b.up, from.z - o.z - Math.cos(g) * b.ahead + Math.sin(g) * b.right, clock.since - b.t); look[i].set(c[0], c[1], c[2], b.kind * 1000 + b.size);
+    });
+    if (was && !on) for (const a of at) a.w = 99; mesh.visible = on;
   } };
 }

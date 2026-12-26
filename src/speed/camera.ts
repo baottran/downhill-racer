@@ -3,10 +3,14 @@ import * as THREE from 'three/webgpu';
 import type { FrameInfo, RideState, RoadQuery, System, Vec3 } from '../core/types.ts';
 import type { View } from '../render/pipeline.ts';
 import type { Settings } from '../core/settings.ts';
+import { track } from '../core/track.ts';
 import { clamp, lerp, noise3, smoothstep } from '../core/noise.ts';
 
 /** Seconds ahead, and how much each counts. */
 const SIGHT = [[0.9, 0.35], [1.5, 0.4], [2.2, 0.25]] as const;
+
+/** Slopes between which the camera starts looking up towards level, and how far: more on the pass, which is steep all the way down. */
+const FALL = track.id === 'pass' ? [0.05, 0.14, 0.125] : [0.1, 0.2, 0.075];
 
 export function createCamera(view: View, road: RoadQuery, settings: Settings): System {
   const cam = view.camera, pos = new THREE.Vector3(), look = new THREE.Vector3(), rider = new THREE.Vector3(), hero = new THREE.Vector3(), aim = new THREE.Vector3(), t: Vec3 = { x: 0, y: 0, z: 0 };
@@ -32,7 +36,7 @@ export function createCamera(view: View, road: RoadQuery, settings: Settings): S
     drift = ease(drift, ride.slide, 5 * k, dt || 1e-3); // drifts swing wide of the camera, so it drops back to keep the board in view
     side = ease(side, turn * (car ? 1.7 : 1.05), 5 * k, dt || 1e-3);
     aheadD = ease(aheadD, ride.d * 0.5, 3 * k, dt || 1e-3);
-    steep = ease(steep, smoothstep(0.1, 0.2, here.grade), 2.5 * k, dt || 1e-3);
+    steep = ease(steep, smoothstep(FALL[0], FALL[1], here.grade), 2.5 * k, dt || 1e-3);
     heading = ease(heading, travel, 7 * k, dt || 1e-3);
     // Surges: the rider pulls away from the camera, which then catches up like something on a spring.
     if (fresh) { lag = lagV = jolt = 0; lastV = v; }
@@ -43,7 +47,7 @@ export function createCamera(view: View, road: RoadQuery, settings: Settings): S
     // The view widens with speed and again with boost; the camera moves in to match, so the rider keeps their size.
     const want = lerp(70, 70 + 28 * S.fov, fast) + S.fov * (12 * tele + 9 * ride.rush);
     hfov += fresh ? want - hfov : clamp(want - hfov, -16 * dt, 60 * dt);
-    const half = Math.tan(hfov * Math.PI / 360), dist = (car ? 6.6 : 3.9) * Math.tan(35 * Math.PI / 180) / half + 0.35 + 1.1 * drift + 0.6 * Math.abs(turn) + 0.7 * steep + lag;
+    const half = Math.tan(hfov * Math.PI / 360), dist = (car ? 6.6 : 3.9) * Math.tan(35 * Math.PI / 180) / half + 0.35 + (car ? 1.9 : 1.1) * drift + 0.6 * Math.abs(turn) + 0.7 * steep + lag;
 
     // Stand behind the direction of travel, but never inside a wall or beyond the edge.
     const px = ride.position.x - Math.sin(heading) * dist + here.right.x * side, pz = ride.position.z + Math.cos(heading) * dist + here.right.z * side;
@@ -57,9 +61,9 @@ export function createCamera(view: View, road: RoadQuery, settings: Settings): S
     // Look between the rider and the road ahead.
     road.toWorld(ride.s + clamp(v * 1.15, 9, 36), aheadD, 0.9, t); view.toScene(t, look);
     const near = rider.clone().addScaledVector(new THREE.Vector3(ride.forward.x, ride.forward.y, ride.forward.z), 7); near.y += car ? 0.85 : 0.75 - 0.35 * drift;
-    look.lerp(near, 0.55);
+    look.lerp(near, car ? lerp(0.55, 0.8, drift) : 0.55); // a car thrown sideways is long: look more at it, so its tail stays in the picture
     // Riding along with the road hides how steep it is. On a steep pitch, look up towards level, so the road visibly falls away below the horizon.
-    look.y += steep * pos.distanceTo(look) * 0.075;
+    look.y += steep * pos.distanceTo(look) * FALL[2];
     cam.position.copy(pos); cam.up.set(0, 1, 0); cam.lookAt(look);
 
     // The bridge finish: a second after the line the camera swings low all the way round the rider, then settles behind them,

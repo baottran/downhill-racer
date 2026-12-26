@@ -8,6 +8,7 @@ import { autopilot } from './autopilot.ts';
 import { ride, type Bot, type Run } from './bots.ts';
 import { styles } from './styles.ts';
 import { G, TUNING as T } from './tuning.ts';
+import { driftFeel, type DriftFeel } from '../core/settings.ts';
 
 const road = createRoad(), DT = 1 / 120;
 const clean = ride(road, autopilot);
@@ -165,10 +166,19 @@ test('a held drift never crashes in a hairpin, even flat out or started late', (
   }
 });
 test('the brake during a drift tightens the line and costs speed', () => {
-  const free = through(hairpin, 125, 0, { steer: hairpin.dir }), hand = through(hairpin, 125, 0, { steer: hairpin.dir, brake: 1 });
-  assert.ok(hand.wide < free.wide - 0.8 && hand.out < free.out - 8, `${hand.wide} ${free.wide} ${hand.out} ${free.out}`);
+  const free = through(hairpin, 195, 0, { steer: hairpin.dir }), hand = through(hairpin, 195, 0, { steer: hairpin.dir, brake: 1 });
+  assert.ok(hand.wide < free.wide - 0.3 && hand.out < free.out - 8, `${hand.wide} ${free.wide} ${hand.out} ${free.out}`);
 });
 
+test('the drift settings change the drift: tighter, further sideways, faster out', () => {
+  const go = (feel: Partial<DriftFeel>) => {
+    const sim = createRideSim(road, driftFeel({ tight: 1, angle: 1, keep: 1, ...feel })), st = sim.state; let wide = -9, angle = 0, slowest = 99;
+    sim.reset(hairpin.start - 25, 50, 'start');
+    while (st.s < hairpin.end && st.mode === 'riding') { sim.step(1 / 120, { steer: hairpin.dir, tuck: 1, brake: 0, slide: st.s > hairpin.start }, () => {}); wide = Math.max(wide, -st.d * hairpin.dir); angle = Math.max(angle, Math.abs(st.slideAngle)); slowest = Math.min(slowest, st.speed); }
+    return { wide, angle, slowest };
+  };
+  assert.ok(go({ tight: 1.5 }).wide < go({ tight: 0.5 }).wide - 0.4); assert.ok(go({ angle: 1.3 }).angle > go({ angle: 0.6 }).angle + 0.3); { const more = go({ keep: 1.5 }), less = go({ keep: 0.5 }); assert.ok(more.slowest > less.slowest + 1, JSON.stringify([more, less])); }
+});
 test('a slide started too late runs wide', () => {
   const late = through(hairpin, 115, 14, { steer: hairpin.dir }).wide, early = through(hairpin, 115, -14, { steer: hairpin.dir }).wide;
   assert.ok(late > early + 1.5, `${late} ${early}`);

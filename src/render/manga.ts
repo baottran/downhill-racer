@@ -24,7 +24,7 @@ const sheet = (() => {
   }
   const t = new THREE.DataTexture(px, SIZE, SIZE); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
 })();
-const soft = (p: N, which: 'r' | 'g' | 'b' | 'a'): N => ((texture(sheet, p.div(32)) as N)[which] as N).mul(2).sub(1);
+export const soft = (p: N, which: 'r' | 'g' | 'b' | 'a'): N => ((texture(sheet, p.div(32)) as N)[which] as N).mul(2).sub(1);
 
 /** Dry brush strokes along the road, 0-1. d: metres across, s: metres along. Longer and denser in the wheel tracks and out by the edges. */
 export const roadStrokes = (d: N, s: N): N => Fn(() => {
@@ -42,8 +42,8 @@ export const drips = (p: N): N => Fn(() => {
   return out;
 })();
 
-/** color: the inked scene, tone-mapped, 0-1. depth and vel as in cartoon.ts. rush: 0-1 with speed. travel: metres ridden. */
-export function printed(color: N, depth: N, vel: N, rush: N, travel: N, aspect: N, night: boolean): N {
+/** color: the inked scene, tone-mapped, 0-1. lines: 0-1, the outlines of the scenery. depth and vel as in cartoon.ts. rush: 0-1 with speed. travel: metres ridden. */
+export function printed(color: N, lines: N, depth: N, vel: N, rush: N, travel: N, aspect: N, night: boolean): N {
   return Fn(() => {
     const u: N = uv(), px: N = (screenCoordinate as N).xy.div((screenSize as N).y).mul(900).toVar(), V: N = vel.sample(u).toVar();
     const body: N = V.z.mul(V.w).clamp().toVar(), sky: N = smoothstep(1.5e-5, 0.6e-5, depth.sample(u).r).toVar(), road: N = V.w.sub(0.75).abs().mul(-12).add(1).clamp().toVar(), leaf: N = V.w.mul(-3).add(1).clamp().mul(V.z.oneMinus().clamp()).mul(sky.oneMinus()).toVar();
@@ -68,7 +68,11 @@ export function printed(color: N, depth: N, vel: N, rush: N, travel: N, aspect: 
     const q: N = vec2(px.x.add(px.y), px.x.sub(px.y)).mul(0.7071).mul(6.2832 / 3.9), dot: N = cos(q.x).add(cos(q.y)).mul(0.25).add(0.5);
     const rim: N = fwidth(g).mul(0.75).clamp(0.010, 0.09).toVar(), pick = (at: number): N => smoothstep(float(at).sub(rim), float(at).add(rim), g), cover: N = mix(mix(mix(float(1.08), float(0.70), pick(0.20)), float(0.45), pick(0.36)), mix(float(0.24), float(-0.08), pick(0.70)), pick(0.52)).toVar();
     const tone: N = smoothstep(cover.add(0.13), cover.sub(0.13), dot); // 1 is ink: a wider cover means bigger dots
-    const flat: N = mix(tone.oneMinus(), bush, leaf).clamp();
-    return vec4(mix(INK, PAPER, flat), l);
+    // Pale leaves, blossom above all, keep a light sheet of dots in their shade, so a crown has some roundness.
+    const shade: N = cover.max(mix(float(0.26), float(-0.08), smoothstep(0.64, 0.74, g))), petal: N = smoothstep(shade.add(0.13), shade.sub(0.13), dot).oneMinus();
+    const flat: N = mix(tone.oneMinus(), bush.min(petal.max(smoothstep(0.55, 0.45, g))), leaf).clamp();
+    // Outlines of the scenery are drawn with a pen, over the dots: black on light parts, scratched out in white, finer still, on dark ones.
+    const pale: N = smoothstep(0.26, 0.34, mix(g, g.sub(0.12), leaf)).toVar(), pen: N = smoothstep(0.30, 0.55, lines).mul(pale), scrape: N = smoothstep(0.38, 0.62, lines.sub(leaf.mul(0.12))).mul(pale.oneMinus()).mul(0.92);
+    return vec4(mix(mix(mix(INK, PAPER, flat), INK, pen), PAPER, scrape), l);
   })();
 }

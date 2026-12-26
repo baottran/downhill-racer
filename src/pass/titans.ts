@@ -79,7 +79,7 @@ function machine(m: THREE.Material) {
 function puff(color: N, opacity: N): THREE.SpriteNodeMaterial { const m = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false, fog: false }); m.colorNode = color; m.opacityNode = opacity; m.mrtNode = lightOnly; return m; }
 
 export function createTitans(view: View, terrain: TerrainQuery) {
-  const mat = skin(), a = beast(mat), b = machine(mat), stage = new THREE.Group(); stage.position.set(FIGHT.x, terrain.height(FIGHT.x, FIGHT.z) - 2, FIGHT.z); stage.rotation.y = -1.18; stage.scale.setScalar(SIZE); stage.name = 'titans';
+  const mat = skin(), a = beast(mat), b = machine(mat), stage = new THREE.Group(); stage.position.set(FIGHT.x, terrain.height(FIGHT.x, FIGHT.z) - 2, FIGHT.z); stage.rotation.y = -0.92; stage.scale.setScalar(SIZE); stage.name = 'titans';
   stage.add(a.root, b.root); view.world.add(stage); // across the line of sight from the overlook: the beast on the left
   const round: N = smoothstep(0.5, 0.0, (uv() as N).sub(0.5).length()), r = rng(99);
   // Breath: a white-hot core in an orange sheath, flickering along its length.

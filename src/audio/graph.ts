@@ -2,7 +2,7 @@
 import type { EdgeType, FrameInfo, GameEvent, ResetReason, RideState, RoadQuery } from '../core/types.ts';
 import { clamp, rng, smoothstep } from '../core/noise.ts';
 import { track } from '../core/track.ts';
-import { BOUT, SHOW } from '../core/show.ts';
+import { BOUT, ShowClock } from '../core/show.ts';
 import type { Noises } from './buffers.ts';
 import { Kit, Par, Pool, type Hit } from './kit.ts';
 import { Scrape, Slide, Wheels, Wind, Wobble, pace, type Around, type Rub } from './layers.ts';
@@ -55,7 +55,7 @@ export class SoundGraph {
   private passing: Passing | null; private passed: Cursor | null;
   private cracks: Float32Array; private cracked: Cursor;
   private rand = rng(42);
-  private bridge: boolean; private since = 0; private nextBoom = 0; private lastBout = 0;
+  private shows: ShowClock | null; private lastBout = 0;
   private paused = false;
   private lastS = NaN; private lastCrash = 0;
   private lastBite = -9; private lastRespawn = -9; private lastRub = -9;
@@ -84,7 +84,7 @@ export class SoundGraph {
     this.slide = new Slide(kit, layer('slide', 0.34)); this.wobble = new Wobble(kit, layer('wobble', 0.85)); this.scrape = new Scrape(kit, layer('scrape', 0.8));
     this.hits = new Pool(kit, 10, layer('hits', 0.85, this.dip));
     this.whooshes = new Pool(kit, 12, layer('passing', 0.2, bed)); this.clicks = new Pool(kit, 5, this.layers.wheels);
-    this.music = new Music(kit, this.musicDuck); this.bridge = !!road?.span;
+    this.music = new Music(kit, this.musicDuck); this.shows = road ? new ShowClock(road.finish, !!road.span) : null;
     this.passing = road ? listPassing(road) : null; this.passed = this.passing && new Cursor(this.passing.at);
     this.cracks = listCracks(road?.length ?? 6100); this.cracked = new Cursor(this.cracks);
     this.walls = road ? [wallTable(road, -1), wallTable(road, 1)] : null;
@@ -195,17 +195,15 @@ export class SoundGraph {
   /** The giants on the pass: far-off thunder with each blow, a long rumble with the breath. Louder at the overlook. */
   private bout(r: RideState, now: number, t: number): void {
     if (track.id !== 'pass') return; const at = now % BOUT.every, was = this.lastBout; this.lastBout = at; if (at < was || at - was > 0.5 || r.mode === 'finished') return;
-    const near = smoothstep(1500, 2100, r.s) * (1 - 0.65 * smoothstep(2700, 4300, r.s)); if (near < 0.05) return; const due = (x: number) => was < x && at >= x;
+    const near = smoothstep(1800, 3600, r.s) * (1 - 0.65 * smoothstep(4300, 5600, r.s)); if (near < 0.05) return; const due = (x: number) => was < x && at >= x;
     BOUT.hits.forEach((h, i) => { if (due(h + 0.35)) { this.hits.play(t, BOOM, near * 0.85, 0.35, i ? 0.72 : 0.6); this.hits.play(t + 0.16, BOOM, near * 0.4, 0.2, 0.5); } });
     for (let q = BOUT.beam[0]; q < BOUT.beam[1]; q += 0.32) if (due(q)) this.hits.play(t, BOOM, near * 0.24, 0.35, 0.5 + 0.1 * this.rand());
   }
   private fireworks(r: RideState, dt: number, t: number): void {
-    if (r.mode !== 'finished' || !this.bridge) { this.since = this.nextBoom = 0; return; }
-    this.since += dt;
-    for (let b; (b = SHOW[this.nextBoom]) && b.t + 0.3 < this.since; this.nextBoom++) { // sound arrives late, though sooner than it really would
-      const pan = clamp(b.right / 260, -0.8, 0.8), k = clamp(b.size / 70, 0.5, 1) * (this.since > 10 ? 0.45 : 0.75);
+    this.shows?.step(r, this.paused ? 0 : dt, -0.3, (b, ending) => { // sound arrives late, though sooner than it really would
+      const pan = clamp(b.right / 260, -0.8, 0.8), k = clamp(b.size / 70, 0.5, 1) * (!ending ? 0.5 : this.shows!.since > 10 ? 0.45 : 0.75);
       this.hits.play(t, BOOM, k, pan, 0.8 + 0.4 * this.rand()); if (b.kind === 2) this.hits.play(t + 0.25, CRACKLE, k * 0.4, pan, 0.9 + 0.3 * this.rand());
-    }
+    });
   }
   private respawn(t: number): void {
     if (t - this.lastRespawn < 0.5) return; // told twice: by the event and by reset()

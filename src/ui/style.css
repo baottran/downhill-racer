@@ -14,7 +14,7 @@
 .hint{left:0;right:0;bottom:13%;text-align:center;font-size:20px;opacity:0;transition:opacity .3s}.hint.on{opacity:1}
 kbd{font:600 .82em ui-sans-serif,system-ui,sans-serif;display:inline-block;padding:.12em .5em;border:1px solid #fff8;border-radius:5px;background:#0b122099;text-shadow:none}
 .ui.dim{background:linear-gradient(90deg,#070d1ae0,#070d1a99 45%,#070d1a20 80%)}
-.menu{position:absolute;inset:0;padding:clamp(24px,6vh,72px) clamp(28px,7vw,120px);display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:18px;pointer-events:auto;overflow:auto}
+.menu{position:absolute;inset:0;padding:clamp(24px,6vh,72px) clamp(28px,7vw,120px);display:flex;flex-direction:column;justify-content:safe center;align-items:flex-start;gap:18px;pointer-events:auto;overflow:auto}
 .menu>*{flex:none}
 .menu h1{margin:0;font:italic 800 clamp(56px,10vw,132px)/.92 "Avenir Next Condensed","Avenir Next","Helvetica Neue",Arial,sans-serif;letter-spacing:-.02em}
 .menu h2{margin:0;font:italic 800 44px/1 "Avenir Next Condensed","Avenir Next","Helvetica Neue",Arial,sans-serif}
@@ -32,6 +32,7 @@ kbd{font:600 .82em ui-sans-serif,system-ui,sans-serif;display:inline-block;paddi
 .results .big{display:flex;gap:56px;margin-bottom:20px}.results .big b{display:block;font-size:52px;font-weight:650;line-height:1.1}.results em{font-style:normal;color:#ffc369;min-height:1.3em;display:block}
 .results small{font-size:15px;opacity:.75}.results .cols{display:flex;flex-wrap:wrap;gap:12px 56px}.results dl{margin:0;min-width:250px}.results dl div{display:flex;justify-content:space-between;gap:24px;padding:4px 0}.results dt{opacity:.8}.results dd{margin:0;font-weight:600}.results i{font-style:normal;font-size:.88em;margin-left:6px}
 @media (max-width:640px){.sliders label{grid-template-columns:1fr 64px}.sliders label span{grid-column:1/-1}.results .big{gap:28px}.results .big b{font-size:36px}}
+@media (max-height:920px){.settings{gap:10px}.settings .sliders{gap:3px}.settings h3{margin-top:7px}.settings h2{font-size:34px}.settings .pick button{font-size:17px;padding:4px 16px}}
 @media (max-height:640px){.menu{justify-content:flex-start;gap:12px}.menu h1{font-size:56px}}
 @media (prefers-reduced-motion:reduce){.pop{animation-duration:1.7s;animation-name:fade}@keyframes fade{0%,100%{opacity:0}15%,75%{opacity:1}}}
 .pick{display:flex;gap:4px;padding:4px;border-radius:12px;background:#0b122080;border:1px solid #fff3}.menu .pick button{font-size:20px;padding:6px 18px}
@@ -49,3 +50,8 @@ kbd{font:600 .82em ui-sans-serif,system-ui,sans-serif;display:inline-block;paddi
 @keyframes shout{0%{opacity:0;scale:1.7}12%{opacity:1;scale:1}24%{scale:1.06}80%{opacity:1;scale:1.1}100%{opacity:0;scale:1.16}}
 .manga .hud,.manga .menu{text-shadow:0 0 3px #000,0 0 3px #000,0 1px 10px #000}.manga .pop,.manga .hint{-webkit-text-stroke:.24em #050406;paint-order:stroke fill;color:#fff}.manga .speed b{color:#fff!important;-webkit-text-stroke:.12em #050406;paint-order:stroke fill}
 @media (prefers-reduced-motion:reduce){.shout{animation-name:fade}}
+.wash .hud,.wash .menu{color:#2c2a30;text-shadow:0 0 4px #f8f5ee,0 0 4px #f8f5ee,0 0 12px #f8f5ee}.wash .hud{font-weight:600}.wash .up{color:#1c7a48}.wash .down,.wash .pop.bad{color:#b2431c}.wash .pop.ice{color:#1d6fa5}
+.wash .gauge{background:#2c2a3033}.wash .gauge i{background:#2c2a30}.wash .hint,.wash .pop{-webkit-text-stroke:.22em #f8f5ee;paint-order:stroke fill}.wash kbd{color:#f8f5ee;-webkit-text-stroke:0;background:#2c2a30d9}
+.wash .speed b{color:#2c2a30!important}.wash.dim{background:linear-gradient(90deg,#f8f5eef2,#f8f5eec4 45%,#f8f5ee30 80%)}.wash .menu button:hover{background:#2c2a301f}.wash .menu button:focus-visible,.wash .menu button:focus{background:#2c2a30;color:#f8f5ee;text-shadow:none}
+.wash .pick{background:#fffdf7b3;border-color:#2c2a3040}.wash .menu .pick button[aria-pressed=true]{background:#2f7fa8;color:#fff;text-shadow:none}.wash .menu .pick button[aria-pressed=false]:focus{background:#2c2a3026;color:inherit}.wash .menu .pick button:focus-visible{outline-color:#2c2a30}
+.wash .sliders input{accent-color:#2f7fa8}.wash .sliders input:focus-visible{outline-color:#2c2a30}.wash .results em,.wash .scores td.ahead b{color:#b2431c}.wash .scores small.fresh{color:#1c7a48}.wash .scores th,.wash .scores td{border-color:#2c2a3026}
