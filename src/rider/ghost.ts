@@ -6,7 +6,7 @@ import { smoothstep } from '../core/noise.ts';
 import { keepSharp, type View } from '../render/pipeline.ts';
 import type { Ghost } from '../core/ghost.ts';
 import { buildBoard } from './board.ts';
-import { createMotion } from './motion.ts';
+import { createMotion, keepOff } from './motion.ts';
 import { createRig } from './skeleton.ts';
 import { createCarModel } from '../car/body.ts';
 import { createCarMotion } from '../car/index.ts';
@@ -46,7 +46,7 @@ export function createGhost(view: Pick<View, 'world' | 'camera' | 'toScene'>, fi
     update({ ride, dt, time, paused }: FrameInfo) {
       const g: RideState | null = on && ghost ? ghost.at(ride.time) : null;
       if (!g) { power.value = 0; glow.value = 0; root.visible = beam.visible = warm > 0; for (const c of cars) { c.root.visible = warm > 0; c.root.position.copy(ride.position as THREE.Vector3); } if (warm > 0) { warm--; root.position.copy(ride.position as THREE.Vector3); beam.position.copy(root.position); } return; }
-      root.position.copy(g.position as THREE.Vector3);
+      root.position.copy(g.position as THREE.Vector3); if (!car) root.position.addScaledVector(g.right as THREE.Vector3, keepOff(g));
       const away = Math.hypot(g.position.x - ride.position.x, g.position.z - ride.position.z), lens = view.toScene(g.position, here).distanceTo(view.camera.position);
       // Fades out where it would cover the player or fill the lens, and as its run ends.
       power.value = smoothstep(car ? 2 : 0.5, car ? 5 : 1.8, away) * smoothstep(car ? 3 : 1.6, car ? 7 : 4, lens) * smoothstep(0, 0.5, ghost!.left(ride.time)) * (g.mode === 'crashed' ? Math.max(0, 1 - g.crashTime) : 1);

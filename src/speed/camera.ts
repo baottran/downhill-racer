@@ -13,7 +13,7 @@ const SIGHT = [[0.9, 0.35], [1.5, 0.4], [2.2, 0.25]] as const;
 const FALL = track.id === 'pass' ? [0.05, 0.14, 0.125] : [0.1, 0.2, 0.075];
 
 export function createCamera(view: View, road: RoadQuery, settings: Settings): System {
-  const cam = view.camera, pos = new THREE.Vector3(), look = new THREE.Vector3(), rider = new THREE.Vector3(), hero = new THREE.Vector3(), aim = new THREE.Vector3(), t: Vec3 = { x: 0, y: 0, z: 0 };
+  const cam = view.camera, pos = new THREE.Vector3(), look = new THREE.Vector3(), rider = new THREE.Vector3(), hero = new THREE.Vector3(), aim = new THREE.Vector3(), inView = new THREE.Vector3(), t: Vec3 = { x: 0, y: 0, z: 0 };
   let height = 1.6, side = 0, aheadD = 0, roll = 0, drift = 0, turn = 0, steep = 0, since = 0, lag = 0, lagV = 0, lastV = 0, jolt = 0, tele = 0, hfov = 70, heading = 0, fresh = true;
   const ease = (v: number, target: number, rate: number, dt: number) => lerp(v, target, 1 - Math.exp(-rate * dt));
 
@@ -80,6 +80,12 @@ export function createCamera(view: View, road: RoadQuery, settings: Settings): S
       aim.set(hero.x + Math.sin(yaw) * 10, hero.y + up * 10, hero.z - Math.cos(yaw) * 10);
       cam.position.lerp(hero, show); look.lerp(aim, show); cam.lookAt(look);
     }
+
+    // Whoever drifts out to the edge of the road stays in the picture: past a point the camera turns with them.
+    cam.updateMatrixWorld(); inView.copy(rider); inView.y += 0.6; if (!car) inView.addScaledVector(here.right as THREE.Vector3, 0.6 * ride.slide * Math.sign(ride.slideAngle)); // a slide lies well to one side of the board
+    inView.applyMatrix4(cam.matrixWorldInverse);
+    const off = inView.x / Math.max(-inView.z, 0.5) / half, wide = Math.abs(off);
+    if (wide > 0.40) cam.rotateY((Math.atan(Math.sign(off) * (0.40 + 0.18 * (1 - Math.exp((0.40 - wide) / 0.18))) * half) - Math.atan(off * half)) * (1 - show));
 
     roll = ease(roll, -(ride.lean * 0.13 + bend * 0.035) * fast * S.roll * (1 - show), 5 * k, dt || 1e-3);
     // Road buzz grows with speed; a boost lands as one firm jolt that dies away.

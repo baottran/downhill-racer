@@ -8,7 +8,7 @@ import { createRideState } from '../core/ride-state.ts';
 import type { RideState } from '../core/types.ts';
 import { applyPose, POSE_NAMES } from '../../bench/rider-poses.ts';
 import { ALL, BONE_MAPS, BODY, adoptModel, createRig, type BoneName, type Rig } from './skeleton.ts';
-import { createMotion, type Motion } from './motion.ts';
+import { createMotion, keepOff, type Motion } from './motion.ts';
 import { createRider } from './index.ts';
 
 const DT = 1 / 60, v = new THREE.Vector3(), w = new THREE.Vector3(), q = new THREE.Quaternion();
@@ -85,4 +85,21 @@ test('mesh is within budget and weights are sound', () => {
   const world = new THREE.Group(), rider = createRider({ world }); assert.ok(rider.triangles < 60000, `${rider.triangles} triangles`);
   let draws = 0; world.traverse((o) => { if ((o as THREE.Mesh).isMesh) draws += o.castShadow ? 2 : 1; }); assert.ok(draws <= 12, `${draws} draws`);
   world.traverse((o) => { const g = (o as THREE.SkinnedMesh).isSkinnedMesh ? (o as THREE.SkinnedMesh).geometry : null; if (!g) return; const a = g.attributes.skinWeight; for (let i = 0; i < a.count; i++) assert.ok(Math.abs(a.getX(i) + a.getY(i) + a.getZ(i) + a.getW(i) - 1) < 1e-4); assert.ok((g.attributes.position.array as Float32Array).every(Number.isFinite)); });
+});
+
+test('drifting towards a guardrail, no part of the body or board goes through the steel', () => {
+  // Slides that start with room and close in on the rail, and ones that start right beside it.
+  const EDGE = 4.4, FACE = 0.19, RAIL_TOP = 0.75, tip = new THREE.Vector3(); let worst = -9, what = '';
+  for (const side of [-1, 1]) for (const start of [1.6, 0.35]) for (const angle of [0.6, 1.0, 1.35]) {
+    const rig = createRig(), m = createMotion(rig), ride = createRideState();
+    for (let i = 0; i < 180; i++) {
+      const t = i / 60, gap = Math.max(0.35, start - Math.max(0, t - 0.2) * 1.5), k = Math.min(1, t * 5);
+      Object.assign(ride, { mode: 'riding', speed: 22, slide: k, slideDir: side, slideAngle: side * angle * k, lean: side * k, yaw: gap > 0.35 ? side * 1.5 / 22 : 0, clearLeft: side < 0 ? gap : 2 * EDGE - gap, clearRight: side > 0 ? gap : 2 * EDGE - gap });
+      m.update(ride, 1 / 60, t); check(rig, m, `beside a rail ${side} ${start} ${angle} frame ${i}`); const at = keepOff(ride);
+      const past = (x: number, y: number, name: string) => { const over = (x + at) * side - (gap - FACE); if (y > 0.35 && y < RAIL_TOP && over > worst) { worst = over; what = `${name} side ${side} start ${start} angle ${angle} t ${t.toFixed(2)} y ${y.toFixed(2)}`; } if (y >= RAIL_TOP) assert.ok(over < 0.55, `${name} hangs ${over.toFixed(2)} m over the rail`); };
+      for (const n of ALL) past(rig.pos[n].x, rig.pos[n].y, n);
+      for (const z of [-0.495, 0.495]) { tip.set(0, 0.1, z).applyMatrix4(m.deck); assert.ok((tip.x + at) * side < gap + 0.02, `board ${((tip.x + at) * side - gap).toFixed(2)} m past the rail`); }
+    }
+  }
+  assert.ok(worst < 0.05, `${what}: ${worst.toFixed(2)} m into the rail`);
 });

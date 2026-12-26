@@ -5,7 +5,7 @@ import { clamp } from '../core/noise.ts';
 import type { View } from '../render/pipeline.ts';
 import { buildBoard } from './board.ts';
 import { buildFigure, paintedMaterial } from './figure.ts';
-import { createMotion, type Motion } from './motion.ts';
+import { createMotion, keepOff, type Motion } from './motion.ts';
 import { track } from '../core/track.ts';
 import { createSparks } from './sparks.ts';
 import { createRig, type Rig } from './skeleton.ts';
@@ -31,7 +31,7 @@ export function createRider(view: Pick<View, 'world'>, road?: RoadQuery): RiderS
     update({ ride, dt, time, events, paused }: FrameInfo) {
       if (!root.visible) return;
       if (paused) dt = 0; else still = time;
-      root.position.copy(ride.position as THREE.Vector3);
+      root.position.copy(ride.position as THREE.Vector3).addScaledVector(ride.right as THREE.Vector3, keepOff(ride));
       root.quaternion.setFromRotationMatrix(m.makeBasis(ride.right as THREE.Vector3, ride.up as THREE.Vector3, f.copy(ride.forward as THREE.Vector3).negate()));
       let bend = 0;
       if (road && ride.speed > 3) { sample = road.sample(Math.min(road.length, ride.s + clamp(ride.speed * 1.1, 8, 34)), sample); bend = clamp(sample.curvature * 11, -0.45, 0.45); }

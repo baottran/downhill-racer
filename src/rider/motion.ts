@@ -11,6 +11,15 @@ import type { BoneName, Rig } from './skeleton.ts';
 const V = () => new THREE.Vector3(), Q = () => new THREE.Quaternion();
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 export const CRASH_TIME = 1.2;
+
+/** Room beside the rider for lying down in a slide or reaching out in a carve, 0-1, a moment ahead. A rail or wall takes it away. side: 1 right. */
+export const roomBeside = (r: RideState, side: number): number => side ? smoothstep(0.75, 1.5, (side > 0 ? r.clearRight : r.clearLeft) - 0.25 * Math.max(0, r.speed * Math.sin(r.yaw) * side)) : 1;
+/** Metres to draw the rider to the right of where the ride has them, so a board turned across the road does not stick out through the rail. */
+export function keepOff(r: RideState): number {
+  // The rail's face stands about 0.2 inside the edge. A tumble needs more room than a board.
+  const out = smoothstep(0, 0.3, Math.abs(r.slideAngle)), need = Math.max((0.36 + 0.44 * Math.abs(Math.sin(r.slideAngle))) * out, 0.95 * smoothstep(0, 0.3, r.crashTime));
+  return Math.max(0, need - r.clearLeft) - Math.max(0, need - r.clearRight);
+}
 /** Shoe positions along the deck, and which way the toes point (regular: left foot forward, angled towards the nose). */
 const STANCE = { front: { z: -0.235, toes: [0.72, 0, -0.70] }, back: { z: 0.215, toes: [0.97, 0, -0.24] } } as const;
 const ROLL_HEIGHT = 0.06;
@@ -79,22 +88,25 @@ export function createMotion(rig: Rig): Motion {
     if (ride.slideDir) dir = Math.sign(ride.slideDir); else if (Math.abs(ride.slideAngle) > 0.05) dir = Math.sign(ride.slideAngle);
     for (const k in w) w[k as PoseName] = 0;
     let left = 1; const take = (k: PoseName, share: number) => { const v = left * clamp(share, 0, 1); w[k] += v; left -= v; };
-    take(dir < 0 ? 'slideL' : 'slideR', dir ? smoothstep(0, 0.85, ride.slide) : 0);
+    // Next to a rail there is no road to lie down on: slide standing, in a crouch.
+    const sliding = dir ? smoothstep(0, 0.85, ride.slide) : 0, low = sliding * roomBeside(ride, dir), upright = sliding - low, room = lerp(roomBeside(ride, Math.sign(lean)), 1, low);
+    take(dir < 0 ? 'slideL' : 'slideR', low); take('wobble', upright / Math.max(1 - low, 1e-6));
     take('push', ride.push > 0 ? smoothstep(0, 0.1, ride.push) * (1 - smoothstep(0.88, 1, ride.push)) : 0);
     take('wobble', smoothstep(0.3, 0.9, ride.wobble));
     take('brake', ride.brake);
     take('tuck', ride.tuck * (1 - 0.22 * carve));
-    take(lean > 0 ? 'carveR' : 'carveL', carve);
+    take(lean > 0 ? 'carveR' : 'carveL', carve * room);
     take('stand', 1);
     target.fill(0);
     for (const k in w) { const s = w[k as PoseName]; if (s > 0) { const p = POSES[k as PoseName]; for (let i = 0; i < SIZE; i++) target[i] += p[i] * s; } }
     // Whole-body lean over the board for poses that are not already leaning, and slides turn with the board.
-    const slide = w.slideL + w.slideR, roll = -lean * (0.40 * w.tuck + 0.34 * w.stand + 0.3 * w.brake + 0.3 * w.wobble);
-    const yaw = slide > 0 ? -0.5 * slide * (ride.slideAngle - dir) * smoothstep(0.3, 1, ride.slide) : 0;
-    q1.setFromAxisAngle(Z, roll); q2.setFromAxisAngle(Y, yaw).multiply(q1);
+    const slide = w.slideL + w.slideR, roll = -lean * (0.40 * w.tuck + 0.34 * w.stand + 0.3 * w.brake + 0.3 * w.wobble) * lerp(0.3, 1, room);
+    const yaw = slide > 0 ? -0.5 * slide * (ride.slideAngle - dir) * smoothstep(0.3, 1, ride.slide) : 0, turned = yaw - 0.6 * upright * ride.slideAngle;
+    q1.setFromAxisAngle(Z, roll); q2.setFromAxisAngle(Y, turned).multiply(q1);
     for (const c of ['hips', 'handL', 'handR'] as const) { t1.fromArray(target, at(c)); const y0 = c === 'handL' ? ROLL_HEIGHT * (1 - slide) : ROLL_HEIGHT; t1.y -= y0; t1.applyQuaternion(q2); t1.y += y0; t1.toArray(target, at(c)); }
     for (const c of ['elbowL', 'elbowR', 'kneeF', 'kneeB'] as const) t1.fromArray(target, at(c)).applyQuaternion(q2).toArray(target, at(c));
     for (const i of TURNS) { q1.fromArray(target as unknown as number[], i).normalize().premultiply(q2); q1.toArray(target as unknown as number[], i); }
+    if (upright > 0) q1.setFromAxisAngle(Y, 0.6 * upright * ride.slideAngle).multiply(q2.fromArray(target as unknown as number[], at('headQ'))).toArray(target as unknown as number[], at('headQ')); // eyes stay on the road
     // The head goes first: into the lean, and towards the bend that is coming.
     const look = clamp(lean * 0.22 * (1 - slide) + bend * (1 - 0.5 * slide), -0.6, 0.6);
     q1.fromArray(target as unknown as number[], at('headQ')).premultiply(q2.setFromAxisAngle(Y, -look)).toArray(target as unknown as number[], at('headQ'));

@@ -4,7 +4,7 @@ import { clamp, lerp } from './noise.ts';
 export function createRideState(): RideState {
   const v = () => ({ x: 0, y: 0, z: 0 });
   return { time: 0, mode: 'ready', s: 0, d: 0, speed: 0, yaw: 0, lean: 0, tuck: 0, brake: 0, slide: 0, slideDir: 0, slideAngle: 0, boost: 0, momentum: 0, rush: 0, push: 0,
-    wobble: 0, grip: 0, crashTime: 0, score: 0, multiplier: 1, clearLeft: 0, clearRight: 0, section: 0,
+    wobble: 0, grip: 0, crashTime: 0, score: 0, multiplier: 1, clearLeft: 4, clearRight: 4, section: 0,
     position: v(), forward: v(), right: v(), up: { x: 0, y: 1, z: 0 } };
 }
 
