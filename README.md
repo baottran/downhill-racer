@@ -6,7 +6,7 @@ A downhill racing game for desktop browsers. Take a longboard or an AE86 down th
 
 **Tracks:** Fjord (Norway, winter dusk), Golden Gate (San Francisco, sunset), Tokyo Pass (Japan, sunset to night).
 
-**Looks:** realistic, cartoon, manga and watercolor. Each track opens with its own vehicle and look (Fjord: longboard, realistic; Golden Gate: longboard, cartoon; Tokyo Pass: AE86, manga). Change them on the title screen, and the track remembers.
+**Looks:** realistic, cartoon, manga and watercolor. Each track opens with its own vehicle and look (Fjord: longboard, realistic; Golden Gate: longboard, realistic; Tokyo Pass: AE86, manga). Change them on the title screen, and the track remembers.
 
 ## Controls
 

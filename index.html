@@ -7,7 +7,12 @@
   html,body,#app{margin:0;height:100%;overflow:hidden;background:#0b1220;color:#eef3fb;font:500 16px/1.3 ui-sans-serif,system-ui,sans-serif}
   canvas{display:block}
   #loading{position:fixed;inset:0;z-index:3;display:grid;place-items:center;pointer-events:none}#loading[hidden]{display:none}#loading.failed{background:#0b1220}
+  #hold{position:fixed;inset:0;z-index:4}#hold>div{height:100%}
 </style>
+<link rel="stylesheet" href="/src/ui/style.css">
 </head>
-<body><div id="app"></div><div id="loading">Loading</div><script>try{if(sessionStorage.getItem("downhill.switch"))document.getElementById("loading").textContent=""}catch{}</script><script type="module" src="/src/main.ts"></script></body>
+<body><div id="app"></div><div id="loading">Loading</div><script>
+  // A new track was picked: show the title screen as the last page left it, until this one has its own.
+  try { const last = sessionStorage.getItem('downhill.hold'); sessionStorage.removeItem('downhill.hold'); if (last) { const d = document.createElement('div'); d.id = 'hold'; d.innerHTML = last; document.body.append(d); document.getElementById('loading').textContent = ''; } } catch {}
+</script><script type="module" src="/src/main.ts"></script></body>
 </html>

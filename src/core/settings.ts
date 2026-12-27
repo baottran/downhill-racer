@@ -8,11 +8,11 @@ export interface SettingsValues {
   cartoon: number;                                        // 0 realistic, 1 cartoon, 2 manga, 3 watercolor. Kept for each track: see `setup`
   tight: number; angle: number; keep: number;             // the drift, 0.5-1.5, 1 = as designed: see DriftFeel
   ghost: number;                                          // 1 = race your best run, when there is no rival: see `opponent`
-  rival: number;                                          // the other racer: 0 none, 1 easy, 2 medium, 3 hard
+  rival: number;                                          // 1 = race the other racer. Older saves have 2 or 3, which count the same
   vehicle: number;                                        // 0 longboard, 1 the 86. Kept for each track
   track: number;                                          // place in TRACK_IDS: 0 fjord, 1 Golden Gate, 2 Tokyo Pass. Read by track.ts while the page loads
 }
-export const DEFAULTS: SettingsValues = { blur: 1, shake: 1, roll: 1, fov: 1, master: 0.8, effects: 1, music: 0.6, resolution: 0.7, quality: 1, cartoon: 1, tight: 1, angle: 1, keep: 1, ghost: 0, rival: 2, vehicle: 0, track: 0 };
+export const DEFAULTS: SettingsValues = { blur: 1, shake: 1, roll: 1, fov: 1, master: 0.8, effects: 1, music: 0.6, resolution: 0.7, quality: 1, cartoon: 1, tight: 1, angle: 1, keep: 1, ghost: 0, rival: 1, vehicle: 0, track: 0 };
 /** How drifting feels, set by the player. tight: how sharply it turns. angle: how far sideways it hangs. keep: how much speed a hard drift holds on to. */
 export type DriftFeel = Pick<SettingsValues, 'tight' | 'angle' | 'keep'>;
 /** Copies the player's choice into `out`, which the physics reads every step. Anything odd in storage counts as 1. */

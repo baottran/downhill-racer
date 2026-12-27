@@ -1,6 +1,6 @@
 .ui{position:fixed;inset:0;pointer-events:none;color:#f3f7ff;text-shadow:0 1px 8px #0009;font-variant-numeric:tabular-nums}
 .ui [hidden]{display:none!important}
-.clean .ui{display:none}
+.clean .ui{display:none}.clean .backdrop{visibility:hidden}
 .hud>*{position:absolute}
 .hud .left{left:32px;top:26px}.time{font-size:26px;font-weight:600}.section{opacity:.8}
 .split:empty,.rival:empty{display:none}.split{font-weight:600}.up{color:#8ef0b4}.down{color:#ffb38a}

@@ -7,21 +7,16 @@ import { autopilot } from './autopilot.ts';
 import { carPilot, createCarSim, reach } from './car.ts';
 import { createRideSim, respawnPoint } from './sim.ts';
 
-/** How each level races. aim: metres ahead of the player it tries to be. push, wait: most it gains or gives away to get there, m/s2.
- * band: extra progress along the road, m/s, once the player is far in front (see BAND). */
-export const LEVELS = [
-  { name: 'Off', aim: 0, push: 0, wait: 0, band: 0 },
-  { name: 'Easy', aim: -14, push: 0.3, wait: 9, band: 9 },
-  { name: 'Medium', aim: 6, push: 0.9, wait: 8, band: 12 },
-  { name: 'Hard', aim: 45, push: 1.5, wait: 6, band: 15 },
-] as const;
+/** How the rival races. aim: metres ahead of the player it tries to be. push, wait: most it gains or gives away to get there, m/s2.
+ * pace: extra progress along the road, m/s, whenever it is short of its aim: it is simply the quicker rider. band: more of the same once the player is far in front (see BAND). */
+export const RIVAL = { aim: 30, push: 1.8, wait: 10, pace: 3, band: 16 };
 /** Metres behind the player at which the extra pull starts, and at which it is full. */
 const BAND = [12, 90] as const;
 /** Where the two line up. */
 export const GRID = { player: -1.3, rival: 1.3 };
 /** Length and width of the space each takes up. */
 const SIZE = { board: { long: 1.3, wide: 0.85 }, '86': { long: 4.0, wide: 1.7 } };
-/** Metres before the finish over which it stops helping or waiting: the end is raced for real. */
+/** Metres before the finish over which it stops pulling and waiting: the end is raced for real, at its own quick pace. */
 const HONEST = 450;
 
 type Emit = (e: GameEvent) => void;
@@ -30,8 +25,7 @@ export interface Rival {
   readonly state: RideState;
   /** When it crossed the line, or null while still racing. */
   readonly finish: number | null;
-  readonly level: number;
-  reset(vehicle: Vehicle, level: number, s: number, speed: number): void;
+  reset(vehicle: Vehicle, s: number, speed: number): void;
   /** One physics step, after the player's own. Moves the player too when they touch. `emit` gets the player's side of a knock, `own` its own events. */
   step(dt: number, player: RideState, emit: Emit, own: Emit): void;
   blend(t: number): void;
@@ -41,7 +35,7 @@ export interface Rival {
 
 export function createRival(road: RoadQuery): Rival {
   const sims = { board: createRideSim(road), '86': createCarSim(road) }, prev = createRideState(), draw = createRideState(), input: InputState = { steer: 0, tuck: 0, brake: 0, slide: false };
-  let vehicle: Vehicle = 'board', level = 0, lane = 0, finish: number | null = null, knocked = 0;
+  let vehicle: Vehicle = 'board', lane = 0, finish: number | null = null, knocked = 0;
   const curve = (s: number) => road.sample(clamp(s, 0, road.length)).curvature;
 
   /** Which side of the road to be on: a little inside the bend, but round the player, not through them. */
@@ -58,14 +52,14 @@ export function createRival(road: RoadQuery): Rival {
   }
 
   function drive(dt: number, player: RideState | null, own: Emit) {
-    const sim = sims[vehicle], me = sim.state, L = LEVELS[level], was = me.mode; pickLane(me, player, dt);
+    const sim = sims[vehicle], me = sim.state, L = RIVAL, was = me.mode; pickLane(me, player, dt);
     (vehicle === '86' ? carPilot : autopilot)(me, road, input, lane);
-    // Keeping it close: eases off when far ahead, finds a little more when behind. Never while braking or in a bend, where more speed would mean a crash.
+    // Keeping it close: eases off when far ahead, finds a little more when behind. Never while braking or in a bend, where more speed would mean a crash, nor once clearly faster, or it would shoot out of sight on a long straight.
     if (player && me.mode === 'riding' && player.mode === 'riding') {
       const need = L.aim - (me.s - player.s), race = smoothstep(0, HONEST, road.finish - me.s), k = Math.max(Math.abs(curve(me.s)), Math.abs(curve(me.s + me.speed)));
-      const help = need > 0 ? L.push * clamp(need / 40, 0, 1) * smoothstep(1 / 90, 1 / 260, k) * (1 - input.brake) * +(me.slide < 0.1) : -L.wait * clamp(-need / 90, 0, 1) * smoothstep(9, 16, me.speed);
+      const help = need > 0 ? L.push * clamp(need / 40, 0, 1) * smoothstep(1 / 90, 1 / 260, k) * (1 - input.brake) * +(me.slide < 0.1) * smoothstep(5, 2, me.speed - player.speed) : -L.wait * clamp(-need / 90, 0, 1) * smoothstep(9, 16, me.speed);
       me.speed += help * race * dt;
-      me.s += L.band * smoothstep(BAND[0], BAND[1], player.s - me.s) * smoothstep(9, 16, me.speed) * race * dt; // moved along, not sped up: they are out of sight, and it cannot throw them off in a bend
+      me.s += (L.pace * clamp(need / 25, 0, 1) + L.band * smoothstep(BAND[0], BAND[1], player.s - me.s) * race) * smoothstep(9, 16, me.speed) * dt; // moved along, not sped up: they are out of sight, and it cannot throw them off in a bend
     }
     sim.step(dt, input, (e) => { if (e.type === 'finish') finish = e.time; own(e); });
     if (was === 'crashed' && me.speed === 0 && me.crashTime > 1.2) { const at = respawnPoint(road, me.s); sim.reset(at.s, at.speed, 'respawn'); lane = 0; copyState(me, prev); }
@@ -91,9 +85,9 @@ export function createRival(road: RoadQuery): Rival {
   }
 
   return {
-    state: draw, get finish() { return finish; }, get level() { return level; },
-    reset(v, l, s, speed) {
-      vehicle = v; level = clamp(Math.round(l) || 0, 0, LEVELS.length - 1); finish = null; knocked = 0; lane = GRID.rival; sims[v].reset(s, speed, 'start');
+    state: draw, get finish() { return finish; },
+    reset(v, s, speed) {
+      vehicle = v; finish = null; knocked = 0; lane = GRID.rival; sims[v].reset(s, speed, 'start');
       const st = sims[v].state; st.d = GRID.rival; deriveWorld(st, road); copyState(st, prev); copyState(st, draw);
     },
     step(dt, player, emit, own) { copyState(sims[vehicle].state, prev); drive(dt, player, own); touch(dt, player, emit); },

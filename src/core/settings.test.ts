@@ -21,9 +21,9 @@ test('each track has its own vehicle and style, and remembers changes to it alon
   const box = new Map<string, string>(), was = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => box.set(k, v) } });
   try {
-    assert.deepEqual([setup('fjord'), setup('bay'), setup('pass')], [{ vehicle: 0, cartoon: 0 }, { vehicle: 0, cartoon: 1 }, { vehicle: 1, cartoon: 2 }]);
-    keepSetup('pass', { cartoon: 3 }); assert.deepEqual([setup('pass'), setup('bay')], [{ vehicle: 1, cartoon: 3 }, { vehicle: 0, cartoon: 1 }]);
+    assert.deepEqual([setup('fjord'), setup('bay'), setup('pass')], [{ vehicle: 0, cartoon: 0 }, { vehicle: 0, cartoon: 0 }, { vehicle: 1, cartoon: 2 }]);
+    keepSetup('pass', { cartoon: 3 }); assert.deepEqual([setup('pass'), setup('bay')], [{ vehicle: 1, cartoon: 3 }, { vehicle: 0, cartoon: 0 }]);
     keepSetup('pass', { cartoon: 2 }); assert.equal(box.get('downhill.setups'), '{}');
-    box.set('downhill.setups', '{"bay":{"vehicle":7,"cartoon":"x"}}'); assert.deepEqual(setup('bay'), { vehicle: 0, cartoon: 1 });
+    box.set('downhill.setups', '{"bay":{"vehicle":7,"cartoon":"x"}}'); assert.deepEqual(setup('bay'), { vehicle: 0, cartoon: 0 });
   } finally { if (was) Object.defineProperty(globalThis, 'localStorage', was); else delete (globalThis as { localStorage?: unknown }).localStorage; }
 });

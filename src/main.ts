@@ -17,7 +17,7 @@ import { carPilot, createCarSim } from './ride/car.ts';
 import { createRider } from './rider/index.ts';
 import { createGhost } from './rider/ghost.ts';
 import { createRivalView } from './rider/rival.ts';
-import { createRival, GRID, LEVELS, raceGap } from './ride/rival.ts';
+import { createRival, GRID, raceGap } from './ride/rival.ts';
 import { setRivalContact } from './corridor/contact.ts';
 import { createCar } from './car/index.ts';
 import { loadSurfaces } from './render/surfaces.ts';
@@ -35,7 +35,7 @@ import { createUi, type Screen } from './ui/index.ts';
 
 // Debug options: ?s=2400 start there  &speed=30 rolling (m/s)  &auto=1 scripted driver  &replay=1 recorded run
 //   &ghost=1 race the recorded run, &lead=1 seconds ahead  &rate=6 fast-forward  &clock=6 seconds already gone by  &keep=1 save the result anyway
-//   &rival=0..3 races the other racer: none, easy, medium, hard (none by default with these options)
+//   &rival=1 races the other racer (nobody by default with these options)
 //   &track=fjord|bay|pass picks the track without saving it
 //   &drive=86|board picks the vehicle without saving it
 //   &look=real|cartoon|manga|watercolor picks the drawing style without saving it
@@ -64,6 +64,7 @@ async function start() {
   let screen: Screen = titled ? 'title' : 'ride', from: Screen = 'title', done = 0, let_go = false, paused = false;
   /** False while loading: the title screen is already up and takes choices, but there is no game behind it yet.  */
   let ready = false;
+  if (titled) app.classList.add('clean', 'aside'); // hidden until the picture is there, and already in its place to the side: a new track must not slide in again
   const ui = createUi(app, road, settings, {
     start: () => { show('ride'); jump(startS, startV, 'start'); }, resume: () => show('ride'), restart: () => { show('ride'); jump(startS, startV, 'restart'); },
     title: () => { show('title'); jump(DEMO, 30, 'teleport'); }, settings: () => { from = screen; show('settings'); }, back: () => show(from),
@@ -76,7 +77,7 @@ async function start() {
   const loading = document.getElementById('loading')!, breath = () => new Promise<void>((r) => { const t = setTimeout(r, 60); requestAnimationFrame(() => { clearTimeout(t); setTimeout(r); }); }); // long enough to draw the new number; a hidden page draws nothing
   /** share: 0 to 1 of the loading done. */
   const loaded = (share: number) => { if (titled) ui.loading(share); else loading.textContent = `Loading ${Math.round(share * 100)}%`; return breath(); };
-  if (titled) { app.classList.add('clean'); await ui.ready; app.classList.remove('clean'); show('title'); loading.hidden = true; }
+  if (titled) { await ui.ready; app.classList.remove('clean'); show('title'); loading.hidden = true; document.getElementById('hold')?.remove(); }
   await loaded(0.01);
   const view = await createView(app, settings, { webgl: q.get('gl') === '1', fx: q.get('fx') ?? undefined });
   // Loading in shares of the time each part takes: files to 35%, scenery to 85%, then the first frame, which prepares everything on the graphics card.
@@ -87,8 +88,8 @@ async function start() {
   const rider = createRider(view, road), ghost = createGhost(view, rider.figure), foe = createRivalView(view, road, rider.figure), rival = createRival(road), recorder = new GhostRecorder();
   const stand = q.has('ghost') ? await (await fetch(asset('data/replay.json'))).json() : null;
   let past: Ghost | null = null;
-  /** How strong a rival this run has, 0 for none, and everything that happened to them since the last frame. */
-  let against = 0; const theirs: TimedEvent[] = [];
+  /** Whether this run has a rival, and everything that happened to them since the last frame. */
+  let against = false; const theirs: TimedEvent[] = [];
   settings.watch((v) => ghost.show(!!stand || opponent(v) === 'ghost'));
   // The camera goes first: it also keeps the world centred on the rider.
   const extra = track.id === 'bay' ? (await import('./bay/index.ts')).createBay : track.id === 'pass' ? (await import('./pass/index.ts')).createPass : null;
@@ -121,8 +122,8 @@ async function start() {
     if (reason !== 'teleport') records.refresh();
     const run = reason === 'teleport' ? null : stand ?? (startS === 0 && opponent(settings.values) === 'ghost' ? records.ghost : null);
     past = run && new Ghost(run, road, startS, num('lead', 0)); ghost.race(past, vehicle);
-    against = reason === 'teleport' || replay ? 0 : q.has('rival') || debug ? num('rival', 0) : settings.values.rival; against = Math.max(0, Math.min(LEVELS.length - 1, Math.round(against) || 0)); theirs.length = 0;
-    if (against) { rival.reset(vehicle, against, s, v); sim.state.d = GRID.player; deriveWorld(sim.state, road); copyState(sim.state, prev); copyState(sim.state, draw); }
+    against = reason !== 'teleport' && !replay && (q.has('rival') || debug ? num('rival', 0) > 0 : opponent(settings.values) === 'rival'); theirs.length = 0;
+    if (against) { rival.reset(vehicle, s, v); sim.state.d = GRID.player; deriveWorld(sim.state, road); copyState(sim.state, prev); copyState(sim.state, draw); }
     foe.race(against ? rival.state : null, vehicle); foe.reset?.(reason, rival.state); if (!against) setRivalContact(null);
     if (!demoing()) recorder.step(sim.state);
   }
@@ -169,7 +170,7 @@ async function start() {
             b.area(i, splits[i] - (i ? splits[i - 1] : 0), now); if (e.type === 'finish') b.run(e.time, e.score, now);
           }
           // Let the rider roll out under the finish gate before the results come up.
-          if (sim.state.mode === 'finished' && screen === 'ride' && ((done += dt) > outro || skipped())) { ui.results(log.result, keep ? records.offer(log.result, recorder.data) : null, against ? { level: LEVELS[against].name, time: rival.outcome() } : null); ui.best(records.best, !!records.ghost); show('results'); }
+          if (sim.state.mode === 'finished' && screen === 'ride' && ((done += dt) > outro || skipped())) { ui.results(log.result, keep ? records.offer(log.result, recorder.data) : null, against ? rival.outcome() : null); ui.best(records.best, !!records.ghost); show('results'); }
         }
       }
     } else if (input.riding) input.poll();
@@ -206,4 +207,4 @@ async function start() {
     view.renderer.setAnimationLoop(() => { const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now; frame(Math.max(dt, 1e-4)); begun(); w.__ready = true; });
   }
 }
-start().catch((e) => { const l = document.getElementById('loading'); if (l) { l.hidden = false; l.className = 'failed'; } if (l) l.textContent = `Could not start: ${e.message ?? e}`; throw e; });
+start().catch((e) => { document.getElementById('hold')?.remove(); const l = document.getElementById('loading'); if (l) { l.hidden = false; l.className = 'failed'; } if (l) l.textContent = `Could not start: ${e.message ?? e}`; throw e; });
