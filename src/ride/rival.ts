@@ -8,21 +8,21 @@ import { carPilot, createCarSim, reach } from './car.ts';
 import { createRideSim, respawnPoint } from './sim.ts';
 
 /** How each level races. aim: metres ahead of the player it tries to be. push, wait: most it gains or gives away to get there, m/s2.
- * band: extra progress along the road, m/s, once the player is far in front (see BAND). Being far ahead itself is mostly left alone: only Easy really waits. */
+ * band: extra progress along the road, m/s, once the player is far in front (see BAND). */
 export const LEVELS = [
   { name: 'Off', aim: 0, push: 0, wait: 0, band: 0 },
-  { name: 'Easy', aim: -14, push: 0.3, wait: 2.6, band: 3.5 },
-  { name: 'Medium', aim: 6, push: 0.9, wait: 0.8, band: 5.5 },
-  { name: 'Hard', aim: 45, push: 1.5, wait: 0, band: 7 },
+  { name: 'Easy', aim: -14, push: 0.3, wait: 9, band: 9 },
+  { name: 'Medium', aim: 6, push: 0.9, wait: 8, band: 12 },
+  { name: 'Hard', aim: 45, push: 1.5, wait: 6, band: 15 },
 ] as const;
 /** Metres behind the player at which the extra pull starts, and at which it is full. */
-const BAND = [35, 160] as const;
+const BAND = [12, 90] as const;
 /** Where the two line up. */
 export const GRID = { player: -1.3, rival: 1.3 };
 /** Length and width of the space each takes up. */
 const SIZE = { board: { long: 1.3, wide: 0.85 }, '86': { long: 4.0, wide: 1.7 } };
 /** Metres before the finish over which it stops helping or waiting: the end is raced for real. */
-const HONEST = 700;
+const HONEST = 450;
 
 type Emit = (e: GameEvent) => void;
 export interface Rival {
@@ -63,7 +63,7 @@ export function createRival(road: RoadQuery): Rival {
     // Keeping it close: eases off when far ahead, finds a little more when behind. Never while braking or in a bend, where more speed would mean a crash.
     if (player && me.mode === 'riding' && player.mode === 'riding') {
       const need = L.aim - (me.s - player.s), race = smoothstep(0, HONEST, road.finish - me.s), k = Math.max(Math.abs(curve(me.s)), Math.abs(curve(me.s + me.speed)));
-      const help = need > 0 ? L.push * clamp(need / 40, 0, 1) * smoothstep(1 / 90, 1 / 260, k) * (1 - input.brake) * +(me.slide < 0.1) : -L.wait * clamp(-need / 60, 0, 1) * smoothstep(9, 16, me.speed);
+      const help = need > 0 ? L.push * clamp(need / 40, 0, 1) * smoothstep(1 / 90, 1 / 260, k) * (1 - input.brake) * +(me.slide < 0.1) : -L.wait * clamp(-need / 90, 0, 1) * smoothstep(9, 16, me.speed);
       me.speed += help * race * dt;
       me.s += L.band * smoothstep(BAND[0], BAND[1], player.s - me.s) * smoothstep(9, 16, me.speed) * race * dt; // moved along, not sped up: they are out of sight, and it cannot throw them off in a bend
     }

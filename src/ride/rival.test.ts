@@ -31,15 +31,15 @@ for (const v of ['board', '86'] as const) {
   });
   test(`${v}: the same race twice is the same race`, () => { assert.deepEqual(race(v, 2, 0.2), race(v, 2, 0.2)); });
 }
-for (const v of ['board', '86'] as const) test(`${v}: far behind, the rival closes in; far ahead, it is not held back`, () => {
+for (const v of ['board', '86'] as const) test(`${v}: far behind, the rival closes in; far ahead, it lets the player come back`, () => {
   const run = (level: number, mine: number, theirs: number, seconds: number) => {
     const sim = (v === '86' ? createCarSim : createRideSim)(road), me = sim.state, rival = createRival(road), o: InputState = { steer: 0, tuck: 0, brake: 0, slide: false }; let crashes = 0;
     sim.reset(mine, 18, 'start'); rival.reset(v, level, theirs, 18);
     for (let i = 0; i < 120 * seconds; i++) { (v === '86' ? carPilot : autopilot)(me, road, o, 0); sim.step(STEP, o, () => {}); rival.step(STEP, me, () => {}, (e) => { if (e.type === 'crash') crashes++; }); }
     rival.blend(1); return { lead: me.s - rival.state.s, crashes };
   };
-  for (const level of [1, 2, 3]) { const r = run(level, 400, 100, 60); assert.ok(r.lead < 170 && r.lead > -80 && !r.crashes, JSON.stringify([level, r])); }
-  assert.ok(run(3, 100, 400, 40).lead < -200);
+  for (const level of [1, 2, 3]) { const r = run(level, 400, 100, 60); assert.ok(r.lead < 90 && r.lead > -110 && !r.crashes, JSON.stringify([level, r])); }
+  for (const level of [1, 2, 3]) { const r = run(level, 100, 400, 60); assert.ok(r.lead > -170 && r.lead < 60 && !r.crashes, JSON.stringify([level, r])); }
 });
 test('running into the back of the rival costs speed', () => {
   const chase = (there: boolean) => {
