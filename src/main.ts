@@ -71,9 +71,9 @@ async function start() {
     scores: () => { from = screen; show('scores'); }, board: (id, v) => scores(id, v).refresh(),
     // Another track is another page load: everything on it is built while loading.
     go: (t) => { if (t === track.id) return; settings.set({ track: TRACK_IDS.indexOf(t) }); const u = new URL(location.href); u.searchParams.set('track', t); location.replace(u); },
-    pick: (v) => { if (v === vehicle) return; settings.set({ vehicle: +(v === '86') }); if (!ready) { vehicle = v; ui.vehicle(v); ui.best(garage[v].records.best, !!garage[v].records.ghost); return; } board(v); jump(DEMO, 30, 'teleport'); },
+    pick: (v) => { if (v === vehicle) return; settings.set({ vehicle: +(v === '86') }); if (!ready) { vehicle = v; ui.vehicle(v); ui.best(garage[v].records.best, garage[v].records.rival); return; } board(v); jump(DEMO, 30, 'teleport'); },
   });
-  ui.vehicle(vehicle); ui.best(records.best, !!records.ghost);
+  ui.vehicle(vehicle); ui.best(records.best, records.rival);
   const loading = document.getElementById('loading')!, breath = () => new Promise<void>((r) => { const t = setTimeout(r, 60); requestAnimationFrame(() => { clearTimeout(t); setTimeout(r); }); }); // long enough to draw the new number; a hidden page draws nothing
   /** share: 0 to 1 of the loading done. */
   const loaded = (share: number) => { if (titled) ui.loading(share); else loading.textContent = `Loading ${Math.round(share * 100)}%`; return breath(); };
@@ -82,7 +82,10 @@ async function start() {
   const view = await createView(app, settings, { webgl: q.get('gl') === '1', fx: q.get('fx') ?? undefined });
   // Loading in shares of the time each part takes: files to 35%, scenery to 85%, then the first frame, which prepares everything on the graphics card.
   let ground = 0, scans = 0; const got = () => void loaded(0.03 + 0.32 * (0.5 * ground + 0.5 * scans));
-  const [terrain] = await Promise.all([loadTerrain(road, (k) => { ground = k; got(); }), loadSurfaces((k) => { scans = k; got(); })]);
+  const [terrain] = await Promise.all([loadTerrain(road, (k) => { ground = k; got(); }), loadSurfaces((k) => { scans = k; got(); }), ...(track.ghosts ?? []).map(async (v) => { // missing: there is simply no ghost until a run is finished
+    try { const r = await fetch(asset(`data/ghost-${track.key}.${v}.json`)); if (r.ok) garage[v as Vehicle].records.lend(await r.json()); } catch (e) { console.warn('Ghost missing:', e); }
+  })]);
+  ui.best(garage[vehicle].records.best, garage[vehicle].records.rival);
   const replay = q.has('replay') ? new Replay(await (await fetch(asset('data/replay.json'))).json(), road) : null;
   const car = createCar(view);
   const rider = createRider(view, road), ghost = createGhost(view, rider.figure), foe = createRivalView(view, road, rider.figure), rival = createRival(road), recorder = new GhostRecorder();
@@ -99,7 +102,7 @@ async function start() {
   for (const [i, y] of systems.entries()) { await y.init?.(); await loaded(i ? 0.82 + 0.05 * i / systems.length : 0.63); }
   view.finish();
   /** Swaps what is on the road. */
-  function board(v: Vehicle) { vehicle = v; ({ sim, pilot, records } = garage[v]); rider.show(v === 'board'); car.show(v === '86'); ui.vehicle(v); ui.best(records.best, !!records.ghost); }
+  function board(v: Vehicle) { vehicle = v; ({ sim, pilot, records } = garage[v]); rider.show(v === 'board'); car.show(v === '86'); ui.vehicle(v); ui.best(records.best, records.rival); }
   board(vehicle);
   if (q.get('empty') === '1') { rider.show(false); car.show(false); }
   if (q.get('hud') === '0') app.classList.add('clean');
@@ -120,7 +123,7 @@ async function start() {
     if (reason === 'respawn') return;
     log.clear(); recorder.clear(); done = 0; let_go = false;
     if (reason !== 'teleport') records.refresh();
-    const run = reason === 'teleport' ? null : stand ?? (startS === 0 && opponent(settings.values) === 'ghost' ? records.ghost : null);
+    const run = reason === 'teleport' ? null : stand ?? (startS === 0 && opponent(settings.values) === 'ghost' ? records.rival?.run ?? null : null);
     past = run && new Ghost(run, road, startS, num('lead', 0)); ghost.race(past, vehicle);
     against = reason !== 'teleport' && !replay && (q.has('rival') || debug ? num('rival', 0) > 0 : opponent(settings.values) === 'rival'); theirs.length = 0;
     if (against) { rival.reset(vehicle, s, v); sim.state.d = GRID.player; deriveWorld(sim.state, road); copyState(sim.state, prev); copyState(sim.state, draw); }
@@ -170,7 +173,7 @@ async function start() {
             b.area(i, splits[i] - (i ? splits[i - 1] : 0), now); if (e.type === 'finish') b.run(e.time, e.score, now);
           }
           // Let the rider roll out under the finish gate before the results come up.
-          if (sim.state.mode === 'finished' && screen === 'ride' && ((done += dt) > outro || skipped())) { ui.results(log.result, keep ? records.offer(log.result, recorder.data) : null, against ? rival.outcome() : null); ui.best(records.best, !!records.ghost); show('results'); }
+          if (sim.state.mode === 'finished' && screen === 'ride' && ((done += dt) > outro || skipped())) { ui.results(log.result, keep ? records.offer(log.result, recorder.data) : null, against ? rival.outcome() : null); ui.best(records.best, records.rival); show('results'); }
         }
       }
     } else if (input.riding) input.poll();

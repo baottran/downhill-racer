@@ -28,3 +28,10 @@ test('damaged or blocked storage is not fatal', () => {
 test('times read as minutes, seconds and hundredths', () => {
   assert.equal(clock(182.349), '3:02.34'); assert.equal(clock(59.999), '0:59.99'); assert.equal(gap(-1.234), '−1.23'); assert.equal(gap(0.5), '+0.50');
 });
+
+test('the ghost that comes with the game is raced until you have your own', async () => {
+  const { readFileSync } = await import('node:fs'), { TRACKS } = await import('./track.ts'), at = memory(), r = new Records('x', at);
+  for (const t of Object.values(TRACKS)) for (const v of t.ghosts ?? []) { r.lend(JSON.parse(readFileSync(`public/data/ghost-${t.key}.${v}.json`, 'utf8'))); assert.ok(r.rival && !r.rival.own && r.rival.time > 60 && Math.abs(r.rival.run.frames.length / r.rival.run.hz - r.rival.time) < 1.5, t.id); }
+  assert.equal(r.ghost, null); r.lend({ fields: 'other' }); assert.ok(r.rival);
+  r.offer(run(200, 1), r.rival!.run); assert.ok(r.rival!.own && r.rival!.time === 200); // even a slower one
+});

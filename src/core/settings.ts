@@ -12,7 +12,7 @@ export interface SettingsValues {
   vehicle: number;                                        // 0 longboard, 1 the 86. Kept for each track
   track: number;                                          // place in TRACK_IDS: 0 fjord, 1 Golden Gate, 2 Tokyo Pass. Read by track.ts while the page loads
 }
-export const DEFAULTS: SettingsValues = { blur: 1, shake: 1, roll: 1, fov: 1, master: 0.8, effects: 1, music: 0.6, resolution: 0.7, quality: 1, cartoon: 1, tight: 1, angle: 1, keep: 1, ghost: 0, rival: 1, vehicle: 0, track: 0 };
+export const DEFAULTS: SettingsValues = { blur: 1, shake: 1, roll: 1, fov: 1, master: 0.8, effects: 1, music: 0.6, resolution: 0.7, quality: 1, cartoon: 1, tight: 1, angle: 1, keep: 1, ghost: 0, rival: 1, vehicle: 0, track: 2 };
 /** How drifting feels, set by the player. tight: how sharply it turns. angle: how far sideways it hangs. keep: how much speed a hard drift holds on to. */
 export type DriftFeel = Pick<SettingsValues, 'tight' | 'angle' | 'keep'>;
 /** Copies the player's choice into `out`, which the physics reads every step. Anything odd in storage counts as 1. */

@@ -27,14 +27,23 @@ export class RunLog {
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 const store = (): Store | null => { try { return typeof localStorage === 'undefined' ? null : localStorage; } catch { return null; } };
 
+/** A ghost this version can play. */
+const sound = (g: any): boolean => g?.fields === LAYOUT && g.run?.frames?.length > 1 && g.run.modes?.length === g.run.frames.length && g.run.hz > 0;
+
 export class Records {
   best: Best | null = null;
   /** The fastest recorded run, to race against. */
   ghost: ReplayData | null = null;
   private ghostTime = Infinity;
+  /** The game's own ghost, for players who have not finished a run yet. Never saved. */
+  private lent: { run: ReplayData; time: number } | null = null;
   private key: string;
   private at: Store | null;
   constructor(road: string, at: Store | null = store()) { this.key = `downhill.best.${road}`; this.at = at; this.refresh(); }
+  /** The ghost to race: your best run, or else the game's own. */
+  get rival(): { run: ReplayData; time: number; own: boolean } | null { return this.ghost ? { run: this.ghost, time: this.ghostTime, own: true } : this.lent && { ...this.lent, own: false }; }
+  /** Takes the game's own ghost, as stored in public/data. */
+  lend(g: any): void { if (sound(g) && g.time > 0) this.lent = { run: g.run, time: g.time }; }
   private get ghostKey(): string { return this.key.replace('.best.', '.ghost.'); }
   private read(key: string): any { try { return JSON.parse(this.at?.getItem(key) ?? 'null'); } catch { return null; } } // damaged or blocked: as if empty
   private write(key: string, v: unknown): void { try { this.at?.setItem(key, JSON.stringify(v)); } catch { /* kept until the page closes */ } }
@@ -44,7 +53,7 @@ export class Records {
     const v = this.read(this.key);
     if (v && Number.isFinite(v.time) && Number.isFinite(v.score) && Array.isArray(v.splits)) this.merge(v);
     const g = this.read(this.ghostKey), time = g?.time ?? this.best?.time; // the first ghosts were saved without their time
-    if (g?.fields === LAYOUT && g.run?.frames?.length > 1 && g.run.modes?.length === g.run.frames.length && g.run.hz > 0 && time < this.ghostTime) { this.ghost = g.run; this.ghostTime = time; }
+    if (sound(g) && time < this.ghostTime) { this.ghost = g.run; this.ghostTime = time; }
   }
   /** Best time and best score are kept apart; splits belong to the best time. */
   private merge(r: Best): void {
