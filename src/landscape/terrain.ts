@@ -52,11 +52,21 @@ export function parseTerrain(buf: ArrayBuffer): BakedTerrain {
   };
 }
 
+/** Reads a file and tells how far it is. All three bakes are close to this many bytes; the server only says the packed size. */
+const BYTES = 5.65e6;
+async function read(res: Response, progress?: (share: number) => void): Promise<ArrayBuffer> {
+  if (!res.body || !progress) return res.arrayBuffer();
+  const parts: Uint8Array[] = [], from = res.body.getReader(); let size = 0;
+  for (;;) { const { done, value } = await from.read(); if (done) break; parts.push(value); size += value.length; progress(Math.min(1, size / BYTES)); }
+  const all = new Uint8Array(size); let at = 0; for (const p of parts) { all.set(p, at); at += p.length; }
+  progress(1); return all.buffer;
+}
+
 /** The road is not needed to read the bake, but the bake is only valid for the road it was made with, so check that. */
-export async function loadTerrain(road: RoadQuery): Promise<BakedTerrain> {
+export async function loadTerrain(road: RoadQuery, progress?: (share: number) => void): Promise<BakedTerrain> {
   const res = await fetch(asset(track.terrain));
   if (!res.ok) throw new Error(`Could not load the terrain (${res.status})`);
-  const t = parseTerrain(await res.arrayBuffer()), bad = terrainMismatch(road, t);
+  const t = parseTerrain(await read(res, progress)), bad = terrainMismatch(road, t);
   if (bad > 1) console.warn(`Terrain does not fit the road (off by ${bad.toFixed(1)} m). Run: TRACK=${track.id} node tools/bake-terrain.ts`);
   return t;
 }

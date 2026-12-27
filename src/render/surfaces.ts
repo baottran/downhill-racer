@@ -18,10 +18,11 @@ const layers = (fill: number[]) => {
 const tones = layers([128, 128, 128, 255]), shapes = layers([128, 128, 128, 255]);
 
 /** Fills the textures. A missing file leaves that surface plain, and the game still runs. */
-export async function loadSurfaces(): Promise<void> {
+export async function loadSurfaces(progress?: (share: number) => void): Promise<void> {
+  let done = 0;
   const cv = new OffscreenCanvas(SIZE, SIZE), g = cv.getContext('2d', { willReadFrequently: true })!;
   const files = NAMES.flatMap((n, i) => [[`${n}-c`, tones, i], [`${n}-s`, shapes, i]] as const);
-  const pictures = await Promise.all(files.map(async ([f]) => { const r = await fetch(asset(`scans/${f}.webp`)); if (!r.ok) throw new Error(`${f}: ${r.status}`); return createImageBitmap(await r.blob(), { colorSpaceConversion: 'none' }); }).map((p) => p.catch((e) => { console.warn('Surface missing:', e); return null; })));
+  const pictures = await Promise.all(files.map(async ([f]) => { const r = await fetch(asset(`scans/${f}.webp`)); if (!r.ok) throw new Error(`${f}: ${r.status}`); return createImageBitmap(await r.blob(), { colorSpaceConversion: 'none' }); }).map((p) => p.catch((e) => { console.warn('Surface missing:', e); return null; }).finally(() => progress?.(++done / files.length))));
   pictures.forEach((p, k) => { if (!p) return; g.drawImage(p, 0, 0); (files[k][1].image.data as Uint8Array).set(g.getImageData(0, 0, SIZE, SIZE).data, files[k][2] * SIZE * SIZE * 4); p.close(); });
   tones.needsUpdate = shapes.needsUpdate = true;
 }

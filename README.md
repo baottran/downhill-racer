@@ -6,15 +6,15 @@ A downhill racing game for desktop browsers. Take a longboard or an AE86 down th
 
 **Tracks:** Fjord (Norway, winter dusk), Golden Gate (San Francisco, sunset), Tokyo Pass (Japan, sunset to night).
 
-**Looks:** realistic, cartoon, manga and watercolor, in the settings.
+**Looks:** realistic, cartoon, manga and watercolor. Each track opens with its own vehicle and look (Fjord: longboard, realistic; Golden Gate: longboard, cartoon; Tokyo Pass: AE86, manga). Change them on the title screen, and the track remembers.
 
 ## Controls
 
 | | Keys |
 |---|---|
-| Steer | A / D or ← / → |
-| Tuck (longboard) or accelerate | W or ↑ |
-| Brake | S or ↓ |
+| Steer | ← / → or A / D |
+| Tuck (longboard) or accelerate | ↑ or W |
+| Brake | ↓ or S |
 | Drift | hold Space and steer, let go to boost |
 | Restart, pause | R, Esc |
 

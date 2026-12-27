@@ -1,22 +1,28 @@
 // Everything written on the screen: riding display, title, pause, settings and results.
 import type { FrameInfo, RoadQuery, System, Vehicle } from '../core/types.ts';
-import { opponent, COMFORT, DEFAULTS, QUALITY, quality, type Settings, type SettingsValues } from '../core/settings.ts';
+import { opponent, COMFORT, DEFAULTS, keepSetup, QUALITY, quality, setup, type Settings, type SettingsValues } from '../core/settings.ts';
 import { areaNames } from '../core/road.ts';
 import { when, type BoardData } from '../core/scoreboard.ts';
 import { track, TRACKS, type TrackId } from '../core/track.ts';
 import { clock, gap, type Best, type RunResult, type Verdict } from '../core/run-log.ts';
 import type { MenuInput } from '../core/input.ts';
+import { clamp } from '../core/noise.ts';
 import { LEVELS } from '../ride/rival.ts';
+import { createBackdrop, picture } from './backdrop.ts';
 import './style.css';
 
 export type Screen = 'ride' | 'title' | 'pause' | 'settings' | 'results' | 'scores';
-/** The drawing style buttons, on the title screen and in the settings. */
 /** Nobody (0), your ghost (-1), or the rival at one of its levels. */
 const FOES = `<button data-foe="0">Alone</button><button data-foe="-1">Ghost</button>${LEVELS.slice(1).map((l, i) => `<button data-foe="${i + 1}" title="Race the rival">${l.name} rival</button>`).join('')}`;
+/** The drawing style buttons, on the title screen and in the settings. */
 const STYLES = ['Realistic', 'Cartoon', 'Manga', 'Watercolor'].map((n, i) => `<button data-style="${i}">${n}</button>`).join('');
 
 export interface UiActions { start(): void; resume(): void; restart(): void; title(): void; settings(): void; back(): void; scores(): void; board(t: TrackId, v: Vehicle): BoardData; pick(v: Vehicle): void; go(t: TrackId): void }
 export interface Ui extends System {
+  /** Settles when there is a picture to show behind the title. */
+  readonly ready: Promise<unknown>;
+  /** Share loaded, 0 to 1, or null once the game can start. */
+  loading(share: number | null): void;
   show(screen: Screen): void;
   /** `foe`: the rival's level and finishing time, when there was one. */
   results(r: RunResult, v: Verdict | null, foe?: { level: string; time: number } | null): void;
@@ -33,9 +39,12 @@ export interface Ui extends System {
 
 /** Metres per second to miles per hour. */
 const MPH = 2.23694;
-const KEYS = [['W', 'Tuck, go faster'], ['A D', 'Steer'], ['Space', 'Hold and steer to drift, let go to boost'], ['S', 'Brake, or tighten a drift'], ['Esc', 'Pause'], ['R', 'Restart']];
+/** Arrow keys first, then the letters that do the same. */
+const UP = '<kbd>↑</kbd>', DOWN = '<kbd>↓</kbd>', SIDES = '<kbd>←</kbd> <kbd>→</kbd>', or = (a: string, b: string) => `${a} <i>or</i> ${b}`;
+const GO = or(UP, '<kbd>W</kbd>'), STEER = or(SIDES, '<kbd>A</kbd> <kbd>D</kbd>'), SLOW = or(DOWN, '<kbd>S</kbd>'), SPACE = '<kbd>Space</kbd>', REST = [['<kbd>Esc</kbd>', 'Pause'], ['<kbd>R</kbd>', 'Restart']];
+const KEYS = [[GO, 'Tuck to go faster'], [STEER, 'Steer'], [SPACE, 'Hold and steer to drift, let go to boost'], [SLOW, 'Brake, or tighten a drift'], ...REST];
 const PAD = 'Controller: right trigger tucks, left trigger brakes, A drifts.';
-const CAR_KEYS = [['W', 'Throttle, and keeps a drift going'], ['A D', 'Steer. In a drift: in for more angle, away to straighten'], ['Space', 'Handbrake: tap and steer to drift, hold it for a hard drift'], ['S', 'Brake. Tap it while turning in to kick the tail out'], ['Esc', 'Pause'], ['R', 'Restart']];
+const CAR_KEYS = [[GO, 'Throttle, and keeps a drift going'], [STEER, 'Steer. In a drift: in for more angle, away to straighten'], [SPACE, 'Handbrake: tap to drift, hold for a hard drift'], [SLOW, 'Brake, or tap turning in to kick the tail out'], ...REST];
 const CAR_PAD = 'Controller: right trigger throttle, left trigger brakes, A handbrake.';
 const SLIDERS: [keyof SettingsValues, string, string, number, number][] = [
   ['tight', 'How tight it turns', 'Drift', 0.5, 1.5], ['angle', 'How far sideways', 'Drift', 0.5, 1.5], ['keep', 'Speed kept in hard drifts', 'Drift', 0.5, 1.5],
@@ -45,19 +54,19 @@ const SLIDERS: [keyof SettingsValues, string, string, number, number][] = [
 ];
 /** Shown until the road has been finished once. Metres along the road. */
 const HINTS: [number, number, string][] = [
-  [2, 60, 'Hold <kbd>W</kbd> to tuck and pick up speed'], [75, 175, 'Steer with <kbd>A</kbd> <kbd>D</kbd>'],
+  [2, 60, `Hold ${GO} to tuck and pick up speed`], [75, 175, `Steer with ${STEER}`],
   [300, 440, 'Hold <kbd>Space</kbd> and steer to drift. Let go to boost'], [820, 960, 'Ride fast and clean to fill the bar under your speed'],
   [track.hairpins, track.hairpins + 150, 'Hairpins: hold <kbd>Space</kbd> and keep steering in for a hard drift'],
 ];
 
 const CAR_HINTS: [number, number, string][] = [
-  [2, 60, 'Hold <kbd>W</kbd> for throttle'], [75, 175, 'Steer with <kbd>A</kbd> <kbd>D</kbd>'],
-  [300, 440, 'Tap <kbd>Space</kbd> and steer into the bend, then stay on <kbd>W</kbd>'], [560, 720, 'Steer away from the bend to straighten up and boost out'],
+  [2, 60, `Hold ${GO} for throttle`], [75, 175, `Steer with ${STEER}`],
+  [300, 440, `Tap <kbd>Space</kbd> and steer into the bend, then stay on ${GO}`], [560, 720, 'Steer away from the bend to straighten up and boost out'],
   [track.hairpins, track.hairpins + 150, 'Hairpins: hold <kbd>Space</kbd> and keep steering in for a hard drift'],
 ];
 
 export function createUi(parent: HTMLElement, road: RoadQuery, settings: Settings, act: UiActions): Ui {
-  const el = document.createElement('div'); el.className = 'ui'; parent.appendChild(el);
+  const el = document.createElement('div'); el.className = 'ui'; parent.appendChild(el); const backdrop = createBackdrop(parent);
   el.innerHTML = `
   <div class="hud">
     <div class="left"><div class="time">0:00.00</div><div class="section"></div><div class="split"></div><div class="rival"></div></div>
@@ -67,12 +76,19 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
     <div class="speed"><b>0</b> mph<div class="gauge"><i></i></div></div>
   </div>
   <section class="menu title" hidden><h1>Downhill Racer</h1>
-    <div class="pick" role="group" aria-label="Track">${Object.values(TRACKS).map((t) => `<button data-track="${t.id}" aria-pressed="${t === track}" title="${t.place}">${t.name}</button>`).join('')}</div>
-    <div class="pick" role="group" aria-label="Vehicle"><button data-ride="board">Longboard</button><button data-ride="86">AE86</button></div>
-    <div class="pick foes" role="group" aria-label="Race against"><span>Race</span>${FOES}</div>
-    <div class="pick foes" role="group" aria-label="Drawing style"><span>Style</span>${STYLES}</div><p class="best"></p>
-    <nav><button data-do="start">Ride</button><button data-do="scores">Best times</button><button data-do="settings">Settings</button></nav>
-    <dl></dl><p class="quiet"></p></section>
+    <div class="choices">
+      <div class="choice"><h2 id="h-track">Track</h2><span class="note place"></span>
+        <div class="tracks pick" role="group" aria-labelledby="h-track">${Object.values(TRACKS).map((t) => `<button data-track="${t.id}"><img alt="" width="360" height="203"><span>${t.name}</span></button>`).join('')}</div></div>
+      <div class="choice"><h2 id="h-vehicle">Vehicle</h2>
+        <div class="pick" role="group" aria-labelledby="h-vehicle"><button data-ride="board">Longboard</button><button data-ride="86">AE86</button></div></div>
+      <div class="choice"><h2 id="h-foe">Race against</h2><span class="note foe"></span>
+        <div class="pick" role="group" aria-labelledby="h-foe">${FOES.replace('Alone', 'No one').replace('Ghost', 'Your ghost')}</div></div>
+      <div class="choice"><h2 id="h-style">Art style</h2>
+        <div class="pick" role="group" aria-labelledby="h-style">${STYLES}</div></div>
+    </div>
+    <nav><button class="go" data-do="start"><i></i><span>Ride</span></button><button data-do="scores">Best times</button><button data-do="settings">Settings</button></nav>
+    <p class="best"></p>
+    <footer><dl></dl><p class="quiet"></p></footer></section>
   <section class="menu pause" hidden><h2>Paused</h2>
     <nav><button data-do="resume">Carry on</button><button data-do="restart">Restart</button><button data-do="settings">Settings</button><button data-do="title">Quit to title</button></nav></section>
   <section class="menu settings" hidden><h2>Settings</h2><div class="sliders"></div>
@@ -104,9 +120,9 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
   let haunted = false; // there is a best run to race
   const bests = () => {
     const ghost = opponent(settings.values) === 'ghost'; $('.results [data-do=start]').textContent = ghost && haunted ? 'Race your ghost' : 'Ride again';
-    $('.best').textContent = [best ? `Best time ${clock(best.time)}   Best score ${Math.round(best.score).toLocaleString('en')}` : '', ghost && !haunted ? 'Finish a run to get a ghost to race' : ''].filter(Boolean).join('   ');
+    $('.best').textContent = best ? `Your best here: ${clock(best.time)}, ${Math.round(best.score).toLocaleString('en')} points` : '';
+    $('.note.foe').textContent = ghost && !haunted ? 'Finish a run first to get a ghost' : '';
   };
-  const unwatch = settings.watch((v) => { const foe = opponent(v) === 'rival' ? v.rival : opponent(v) ? -1 : 0; bests(); for (const b of el.querySelectorAll<HTMLElement>('[data-foe]')) b.setAttribute('aria-pressed', String(+b.dataset.foe! === foe)); for (const b of el.querySelectorAll<HTMLElement>('[data-style]')) b.setAttribute('aria-pressed', String(+b.dataset.style! === v.cartoon)); el.classList.toggle('manga', v.cartoon === 2); el.classList.toggle('wash', v.cartoon === 3); for (const [k, i] of sliders) { i.value = String(v[k]); (i.nextElementSibling as HTMLOutputElement).value = k === 'quality' ? quality(v).name : `${Math.round(v[k] * 100)}%`; } });
   const MOTION = ['blur', 'shake', 'roll', 'fov'] as const, motion = (v: Partial<SettingsValues>) => settings.set(Object.fromEntries(MOTION.map((k) => [k, v[k] ?? DEFAULTS[k]])));
 
   // ---- Best times ----
@@ -121,10 +137,52 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
     for (const b of el.querySelectorAll<HTMLElement>('[data-scores]')) b.setAttribute('aria-pressed', String(b.dataset.scores === id));
   }
 
+  // ---- Title screen ----
+  // A choice shows at once. A picture fades over the game while the change happens behind it, and only the last of several quick choices is carried out.
+  let chosen: TrackId = track.id, look = settings.values.cartoon, car = false, live = false, done = 0, waiting = false, queued: (() => void) | null = null;
+  const press = (kind: string, value: string) => { for (const b of el.querySelectorAll<HTMLElement>(`.title [data-${kind}]`)) b.setAttribute('aria-pressed', String(b.dataset[kind] === value)); };
+  const thumbs = () => { for (const b of el.querySelectorAll<HTMLElement>('.title [data-track]')) { const id = b.dataset.track as TrackId, src = picture(id, id === chosen ? look : setup(id).cartoon, true), i = b.querySelector('img')!; if (i.getAttribute('src') !== src) i.src = src; } };
+  const place = () => { press('track', chosen); $('.place').textContent = TRACKS[chosen].place; };
+  const paper = () => { el.classList.toggle('manga', look === 2); el.classList.toggle('wash', look === 3); };
+  const go = () => $('.title [data-do=start]').querySelector('span')!;
+  const settle = () => { const q = queued; queued = null; q?.(); };
+  const change = async (apply: () => void) => {
+    queued = apply; if (!(await backdrop.cover(chosen, look)) || queued !== apply) return;
+    settle(); if (chosen === track.id && live) void backdrop.reveal();
+  };
+  const everything = () => {
+    if (chosen === track.id) { settings.set({ cartoon: look }); act.pick(car ? '86' : 'board'); return; }
+    keepSetup(chosen, { vehicle: +car, cartoon: look }); try { sessionStorage.setItem('downhill.switch', '1'); } catch { /* storage blocked */ } act.go(chosen);
+  };
+  const choose = (b: HTMLElement) => {
+    const { track: t, ride, style } = b.dataset;
+    if (t) { if (t === chosen) return; chosen = t as TrackId; const own = setup(chosen); car = own.vehicle === 1; look = own.cartoon; place(); press('ride', car ? '86' : 'board'); press('style', String(look)); thumbs(); paper(); name(); }
+    else if (ride) { if (car === (ride === '86')) return; car = !car; press('ride', ride); }
+    else if (style) { if (look === +style) return; look = +style; press('style', style); thumbs(); paper(); }
+    void change(everything);
+  };
+  place();
+  const unwatch = settings.watch((v) => { const foe = opponent(v) === 'rival' ? v.rival : opponent(v) ? -1 : 0; bests(); for (const b of el.querySelectorAll<HTMLElement>('[data-foe]')) b.setAttribute('aria-pressed', String(+b.dataset.foe! === foe)); for (const b of el.querySelectorAll<HTMLElement>('[data-style]')) b.setAttribute('aria-pressed', String(+b.dataset.style! === v.cartoon)); if (!queued) { look = v.cartoon; paper(); thumbs(); } for (const [k, i] of sliders) { i.value = String(v[k]); (i.nextElementSibling as HTMLOutputElement).value = k === 'quality' ? quality(v).name : `${Math.round(v[k] * 100)}%`; } });
+  /** The Ride button. Pressed before the game is ready, it starts as soon as the picture in front of it has cleared; pressed again, it does not. */
+  const ride = () => {
+    if (chosen !== track.id && queued) { try { sessionStorage.setItem('downhill.eager', '1'); } catch { /* storage blocked */ } settle(); return; }
+    settle(); if (!live) { waiting = !waiting; name(); } else void backdrop.reveal().then((clear) => { if (clear && screen === 'title') act.start(); });
+  };
+  /** Up and down go from row to row, left and right along one, choosing as they go. */
+  const steer = (x: number, y: number) => {
+    const rows = [...el.querySelectorAll<HTMLElement>('.title .pick, .title nav')], at = document.activeElement as HTMLElement | null, row = rows.findIndex((r) => r.contains(at));
+    if (row < 0) { rows[rows.length - 1].querySelector('button')!.focus(); return; }
+    if (y) { const next = rows[clamp(row + y, 0, rows.length - 1)]; if (next !== rows[row]) (next.querySelector<HTMLElement>('[aria-pressed=true]') ?? next.querySelector('button')!).focus(); return; }
+    const all = [...rows[row].querySelectorAll<HTMLElement>('button')], next = all[clamp(all.indexOf(at!) + x, 0, all.length - 1)];
+    if (next !== at) { next.focus(); if (rows[row].matches('.pick')) next.click(); }
+  };
+
   // ---- Menus ----
   el.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button'); if (!b) return;
-    if (b.dataset.foe) settings.set({ rival: Math.max(0, +b.dataset.foe), ghost: +(b.dataset.foe === '-1') }); else if (b.dataset.style) settings.set({ cartoon: +b.dataset.style }); else if (b.dataset.scores) scores(b.dataset.scores as TrackId); else if (b.dataset.track) act.go(b.dataset.track as TrackId); else if (b.dataset.ride) act.pick(b.dataset.ride as Vehicle); else if (b.dataset.set) motion(b.dataset.set === 'full' ? DEFAULTS : COMFORT); else act[b.dataset.do as Exclude<keyof UiActions, 'pick' | 'go' | 'board'>]();
+    if (b.closest('.title') && (b.dataset.track || b.dataset.ride || b.dataset.style)) { choose(b); return; }
+    if (b.closest('.title') && b.dataset.do === 'start') { ride(); return; }
+    if (b.dataset.foe) settings.set({ rival: Math.max(0, +b.dataset.foe), ghost: +(b.dataset.foe === '-1') }); else if (b.dataset.style) settings.set({ cartoon: +b.dataset.style }); else if (b.dataset.scores) scores(b.dataset.scores as TrackId); else if (b.dataset.set) motion(b.dataset.set === 'full' ? DEFAULTS : COMFORT); else act[b.dataset.do as Exclude<keyof UiActions, 'pick' | 'go' | 'board'>]();
   });
   const open = () => (screen === 'ride' ? null : el.querySelector<HTMLElement>(`.menu.${screen}`));
   const move = (by: number) => {
@@ -135,6 +193,7 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
     if (!open()) return;
     const slider = document.activeElement instanceof HTMLInputElement && document.activeElement.type === 'range', code = e.code;
     const by = code === 'ArrowDown' || code === 'KeyS' ? 1 : code === 'ArrowUp' || code === 'KeyW' ? -1 : slider ? 0 : code === 'ArrowRight' || code === 'KeyD' ? 1 : code === 'ArrowLeft' || code === 'KeyA' ? -1 : 0;
+    if (by && screen === 'title') { const up = /Up|Down|KeyW|KeyS/.test(code); steer(up ? 0 : by, up ? by : 0); e.preventDefault(); return; }
     if (by) { move(by); e.preventDefault(); }
   };
   addEventListener('keydown', onKey);
@@ -153,21 +212,28 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
     Object.assign(p.style, [{ left: '5%', top: '20%', rotate: '-11deg' }, { right: '5%', top: '24%', rotate: '9deg' }, { left: '6%', bottom: '24%', rotate: '7deg' }, { right: '6%', bottom: '28%', rotate: '-9deg' }][k]);
     hud.append(p); while (hud.querySelectorAll('.shout').length > 2) hud.querySelector('.shout')!.remove(); p.addEventListener('animationend', (e) => { if (e.target === p) p.remove(); });
   }
+  const name = () => { go().textContent = live ? (car ? 'Drive' : 'Ride') : `${waiting ? 'Starts when ready' : 'Loading'} ${Math.round(done * 100)}%`; };
   const plus = (n?: number) => (n ? ` +${Math.round(n)}` : '');
 
   return {
+    ready: backdrop.cover(track.id, look),
+    loading(share) {
+      const b = $('.title .go'); live = share === null; b.classList.toggle('busy', !live);
+      if (live) { name(); if (waiting) ride(); else if (!queued) void backdrop.reveal(); waiting = false; for (const t of Object.keys(TRACKS) as TrackId[]) new Image().src = picture(t, t === track.id ? look : setup(t).cartoon); return; } // the other tracks' pictures, for a quick change
+      done = Math.max(done, share!); b.style.setProperty('--done', done.toFixed(3)); name();
+    },
     show(s) {
       if (s === 'scores') scores(track.id);
       screen = s; hud.hidden = s !== 'ride' && s !== 'pause'; el.classList.toggle('dim', s !== 'ride');
       for (const m of el.querySelectorAll<HTMLElement>('.menu')) m.hidden = !m.classList.contains(s);
-      const f = open()?.querySelector<HTMLElement>(s === 'settings' ? 'input' : 'nav button'); if (f) f.focus(); else (document.activeElement as HTMLElement | null)?.blur();
+      let back = false; if (s === 'title') try { back = !!sessionStorage.getItem('downhill.switch'); if (!live && sessionStorage.getItem('downhill.eager')) { waiting = true; name(); } sessionStorage.removeItem('downhill.switch'); sessionStorage.removeItem('downhill.eager'); } catch { /* storage blocked */ } // a new track was just picked: stay on it
+      const f = open()?.querySelector<HTMLElement>(s === 'settings' ? 'input' : back ? '[data-track][aria-pressed=true]' : 'nav button'); if (f) f.focus(); else (document.activeElement as HTMLElement | null)?.blur();
     },
     best(b, ghost) { best = b; haunted = !!ghost; bests(); },
     vehicle(v) {
-      const car = v === '86'; hints = car ? CAR_HINTS : HINTS; hinted = -1;
-      $('.title dl').innerHTML = (car ? CAR_KEYS : KEYS).map(([k, t]) => `<dt>${k.split(' ').map((x) => `<kbd>${x}</kbd>`).join(' ')}</dt><dd>${t}</dd>`).join('');
-      $('.title .quiet').textContent = car ? CAR_PAD : PAD; $('.title [data-do=start]').textContent = car ? 'Drive' : 'Ride';
-      for (const b of el.querySelectorAll<HTMLElement>('[data-ride]')) b.setAttribute('aria-pressed', String(b.dataset.ride === v));
+      car = v === '86'; hints = car ? CAR_HINTS : HINTS; hinted = -1;
+      $('.title dl').innerHTML = (car ? CAR_KEYS : KEYS).map(([k, t]) => `<div><dt>${k}</dt><dd>${t}</dd></div>`).join('');
+      $('.title .quiet').textContent = car ? CAR_PAD : PAD; name(); press('ride', v);
     },
     rival(gap) {
       const t = gap === null ? '' : `Ghost ${Math.abs(gap) < 0.05 ? '' : gap < 0 ? '−' : '+'}${Math.abs(gap).toFixed(1)}`;
@@ -191,13 +257,13 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
         <dl>${r.splits.map((t, i) => { const was = from?.splits[i], d = was === undefined ? null : t - was; return line(names[i] ?? '', `${clock(t)}${d === null ? '' : ` <i class="${d <= 0 ? 'up' : 'down'}">${gap(d)}</i>`}`); }).join('')}</dl></div>`;
     },
     menu(m) {
-      if (m.y) move(m.y);
+      if (screen === 'title') { if (m.x || m.y) steer(m.y ? 0 : m.x, m.y); } else if (m.y) move(m.y);
       const f = document.activeElement;
-      if (m.x) { if (f instanceof HTMLInputElement && f.type === 'range') { f.value = String(Number(f.value) + m.x * 0.1); f.dispatchEvent(new Event('input')); } else move(m.x); }
+      if (m.x && screen !== 'title') { if (f instanceof HTMLInputElement && f.type === 'range') { f.value = String(Number(f.value) + m.x * 0.1); f.dispatchEvent(new Event('input')); } else move(m.x); }
       if (m.ok && f instanceof HTMLButtonElement && open()?.contains(f)) f.click();
     },
     update({ ride, events, paused, time: now }: FrameInfo) {
-      if (screen === 'title' || paused) return;
+      backdrop.frame(); if (screen === 'title' || paused) return;
       const { boost: b, rush: r } = ride, tone = (white: number, amber: number, ice: number) => Math.round((white + (amber - white) * b) * (1 - r) + ice * r);
       speed.textContent = String(Math.round(ride.speed * MPH));
       speed.style.transform = `scale(${(1 + 0.22 * b + 0.2 * r).toFixed(3)})`; speed.style.color = `rgb(${tone(255, 255, 130)},${tone(255, 195, 222)},${tone(255, 105, 255)})`;
@@ -223,6 +289,6 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
       if (h !== hinted) { hinted = h; if (h >= 0) hint.innerHTML = hints[h][2]; hint.classList.toggle('on', h >= 0); }
     },
     reset() { pops.replaceChildren(); split.textContent = ''; splitAt = -9; },
-    dispose() { removeEventListener('keydown', onKey); unwatch(); el.remove(); },
+    dispose() { removeEventListener('keydown', onKey); unwatch(); backdrop.dispose(); el.remove(); },
   };
 }

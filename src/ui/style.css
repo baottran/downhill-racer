@@ -16,15 +16,14 @@ kbd{font:600 .82em ui-sans-serif,system-ui,sans-serif;display:inline-block;paddi
 .ui.dim{background:linear-gradient(90deg,#070d1ae0,#070d1a99 45%,#070d1a20 80%)}
 .menu{position:absolute;inset:0;padding:clamp(24px,6vh,72px) clamp(28px,7vw,120px);display:flex;flex-direction:column;justify-content:safe center;align-items:flex-start;gap:18px;pointer-events:auto;overflow:auto}
 .menu>*{flex:none}
-.menu h1{margin:0;font:italic 800 clamp(56px,10vw,132px)/.92 "Avenir Next Condensed","Avenir Next","Helvetica Neue",Arial,sans-serif;letter-spacing:-.02em}
+.menu h1{margin:0;font:italic 800 clamp(44px,9.5vh,104px)/.92 "Avenir Next Condensed","Avenir Next","Helvetica Neue",Arial,sans-serif;letter-spacing:-.02em}
 .menu h2{margin:0;font:italic 800 44px/1 "Avenir Next Condensed","Avenir Next","Helvetica Neue",Arial,sans-serif}
 .menu h3{margin:12px 0 0;font-size:14px;font-weight:600;opacity:.7}
-.menu p{margin:0;white-space:pre-wrap}.menu .best:empty{display:none}.quiet{opacity:.7;font-size:14px}
+.menu p{margin:0;white-space:pre-wrap}.quiet{opacity:.7;font-size:14px}
 .menu nav{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin:0 0 8px -14px}.menu nav.row{flex-direction:row;flex-wrap:wrap;margin-top:8px}
 .menu button{font-family:inherit;font-size:24px;font-weight:600;line-height:1.2;color:inherit;background:none;border:0;border-radius:8px;padding:8px 14px;cursor:pointer;text-shadow:inherit}
 .menu nav.row button{font-size:20px}
 .menu button:hover{background:#ffffff1f}.menu button:focus-visible,.menu button:focus{outline:none;background:#f3f7ff;color:#0b1220;text-shadow:none}
-.title dl{display:grid;grid-template-columns:auto 1fr;gap:7px 16px;margin:0}.title dt{text-align:right}.title dd{margin:0}
 .sliders{display:grid;gap:8px;width:min(560px,100%)}
 .sliders label{display:grid;grid-template-columns:1fr 200px 64px;gap:16px;align-items:center}.sliders output{text-align:right}
 .sliders input{width:100%;accent-color:#ffc369;height:22px;margin:0}.sliders input:focus-visible{outline:2px solid #f3f7ff;outline-offset:3px;border-radius:6px}
@@ -32,9 +31,7 @@ kbd{font:600 .82em ui-sans-serif,system-ui,sans-serif;display:inline-block;paddi
 .results small{font-size:15px;opacity:.75}.results .cols{display:flex;flex-wrap:wrap;gap:12px 56px}.results dl{margin:0;min-width:250px}.results dl div{display:flex;justify-content:space-between;gap:24px;padding:4px 0}.results dt{opacity:.8}.results dd{margin:0;font-weight:600}.results i{font-style:normal;font-size:.88em;margin-left:6px}
 @media (max-width:640px){.sliders label{grid-template-columns:1fr 64px}.sliders label span{grid-column:1/-1}.results .big{gap:28px}.results .big b{font-size:36px}}
 @media (max-height:920px){.settings{gap:10px}.settings .sliders{gap:3px}.settings h3{margin-top:7px}.settings h2{font-size:34px}.settings .pick button{font-size:17px;padding:4px 16px}}
-@media (max-height:900px){.title{gap:11px}.title h1{font-size:64px}.title .pick button{font-size:18px;padding:4px 14px}.title nav{gap:0}.title nav button{font-size:22px;padding:6px 14px}.title dl{gap:4px 16px}}
-@media (max-height:680px){.title{gap:7px;padding-top:14px;padding-bottom:14px}.title h1{font-size:44px}.title .pick{padding:2px}.title .pick button{font-size:16px;padding:3px 12px}.title nav button{font-size:19px;padding:4px 14px}.title dl{gap:1px 16px;font-size:14px}}
-@media (max-height:640px){.menu{justify-content:flex-start;gap:12px}.menu:not(.title) h1{font-size:56px}}
+@media (max-height:640px){.menu:not(.title){justify-content:flex-start;gap:12px}}
 @media (prefers-reduced-motion:reduce){.pop{animation-duration:1.7s;animation-name:fade}@keyframes fade{0%,100%{opacity:0}15%,75%{opacity:1}}}
 .pick{display:flex;gap:4px;padding:4px;border-radius:12px;background:#0b122080;border:1px solid #fff3}.menu .pick button{font-size:20px;padding:6px 18px}
 .menu .pick button[aria-pressed=true]{background:#ffc369;color:#0b1220;text-shadow:none}.menu .pick button:focus-visible{outline:2px solid #f3f7ff;outline-offset:2px}.menu .pick button[aria-pressed=false]:focus{background:#ffffff2e;color:inherit}
@@ -57,5 +54,33 @@ kbd{font:600 .82em ui-sans-serif,system-ui,sans-serif;display:inline-block;paddi
 .wash .pick{background:#fffdf7b3;border-color:#2c2a3040}.wash .menu .pick button[aria-pressed=true]{background:#2f7fa8;color:#fff;text-shadow:none}.wash .menu .pick button[aria-pressed=false]:focus{background:#2c2a3026;color:inherit}.wash .menu .pick button:focus-visible{outline-color:#2c2a30}
 .wash .sliders input{accent-color:#2f7fa8}.wash .sliders input:focus-visible{outline-color:#2c2a30}.wash .results em,.wash .scores td.ahead b{color:#b2431c}.wash .scores small.fresh{color:#1c7a48}.wash .scores th,.wash .scores td{border-color:#2c2a3026}
 .race{left:50%;top:26px;transform:translateX(-50%);display:flex;align-items:baseline;gap:12px;white-space:nowrap}.race b{font-size:34px;font-weight:700;line-height:1}.race span{font-size:18px;font-weight:600;color:#f3f7ff;opacity:.9}.race[hidden]{display:none}.wash .race span{color:#2c2a30}
-.foes{align-items:center}.foes span{padding:0 6px 0 14px;font-weight:600;opacity:.75}.results .verdict{font-size:20px;font-weight:600;margin-bottom:18px}
+.results .verdict{font-size:20px;font-weight:600;margin-bottom:18px}
 .styles button{white-space:nowrap;padding-inline:10px}
+kbd+i,.title dt i,.hint i{font-style:normal;font-size:.8em;opacity:.7}
+/* The title screen: choices down the left, the road to the right of them, keys along the bottom. --u grows with the window's height. */
+#app canvas,.backdrop{transition:transform .7s cubic-bezier(.3,0,.2,1)}.aside canvas,.aside .backdrop{transform:translateX(20vw)}
+.backdrop{position:fixed;inset:0;z-index:1;pointer-events:none;overflow:hidden}.backdrop img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .32s}.backdrop img.on{opacity:1}
+.backdrop.off{opacity:0;transition:transform .7s cubic-bezier(.3,0,.2,1),opacity .6s}.ui{z-index:2}
+.aside .ui.dim{background:linear-gradient(90deg,#080e1b 20vw,#080e1bdd 38vw,#080e1b66 52vw,#080e1b00 70vw),linear-gradient(0deg,#080e1be6,#080e1b00 26vh)}
+.aside .ui.wash.dim{background:linear-gradient(90deg,#f8f5ee 20vw,#f8f5eee6 38vw,#f8f5ee80 52vw,#f8f5ee00 70vw),linear-gradient(0deg,#f8f5eef2,#f8f5ee00 26vh)}
+.menu.title{--u:clamp(4px,.95vh,10px);padding:calc(var(--u)*3.5) clamp(24px,4.5vw,84px) calc(var(--u)*2.5);gap:calc(var(--u)*2.2);justify-content:space-between}
+.title .choices{display:grid;gap:calc(var(--u)*1.9);width:min(100%,max(500px,40vw))}
+.choice{display:grid;grid-template-columns:auto 1fr;gap:calc(var(--u)*.7) 14px;align-items:baseline}.choice .pick{grid-column:1/-1}
+.title .choice h2{font:650 clamp(15px,2.1vh,20px)/1.2 ui-sans-serif,system-ui,sans-serif}.choice .note{font-size:clamp(14px,1.8vh,17px);opacity:.75}
+.title .pick{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px}.title .pick:not(.tracks) button{font-size:clamp(14px,2vh,19px);padding:calc(var(--u)*.85) 6px;white-space:nowrap;transition:background .18s,color .18s}
+.title .tracks{gap:12px;padding:0;background:none;border:0}.title .tracks button{position:relative;padding:0;border-radius:10px;overflow:hidden;font-size:clamp(15px,2.1vh,20px);text-align:left;background:#0b1220;box-shadow:0 0 0 1px #fff3;color:#f3f7ff;transition:box-shadow .18s}
+.title .tracks img{display:block;width:100%;height:calc(var(--u)*13.5);object-fit:cover;opacity:.62;margin-bottom:calc(var(--u)*-4.4);transition:opacity .18s}
+.title .tracks button::after{content:'';position:absolute;inset:40% 0 0;background:linear-gradient(0deg,#060a14d9,#060a1400);z-index:0}
+.title .tracks button{line-height:calc(var(--u)*4.4);text-shadow:0 1px 4px #000c}
+.menu.title .tracks button[aria-pressed]{background:#0b1220;color:#f3f7ff;text-shadow:0 1px 4px #000c}
+.title .tracks button:hover img,.title .tracks button[aria-pressed=true] img{opacity:1}.title .tracks button[aria-pressed=true]{box-shadow:0 0 0 3px #ffc369}.wash .title .tracks button[aria-pressed=true]{box-shadow:0 0 0 3px #2f7fa8}
+.menu.title .pick button:focus-visible{outline:2px solid #f3f7ff;outline-offset:4px}.menu.title .pick:not(.tracks) button:focus-visible{outline-offset:1px}.wash .menu.title .pick button:focus-visible{outline-color:#2c2a30}
+.menu.title nav{flex-direction:row;align-items:center;gap:8px;margin:0}.title nav button{font-size:clamp(16px,2.3vh,22px);padding:calc(var(--u)*1.3) 18px}
+.menu.title .go{position:relative;overflow:hidden;min-width:min(270px,60vw);background:#f3f7ff;color:#0b1220;text-shadow:none;font-weight:700;text-align:center}.menu.title .go:hover{background:#fff}.menu.title .go:focus-visible{outline:3px solid #ffc369;outline-offset:3px}
+.title .go i{position:absolute;inset:0;background:#ffc369;transform-origin:0 50%;transform:scaleX(0);opacity:0;transition:transform .35s ease-out,opacity .4s}.title .go.busy i{transform:scaleX(var(--done,0));opacity:1}.title .go span{position:relative}
+.wash .menu.title .go{background:#2c2a30;color:#f8f5ee}.wash .menu.title .go:focus-visible{outline-color:#2f7fa8}.wash .title .go i{background:#2f7fa8}
+.title .best{font-size:clamp(14px,1.8vh,17px);min-height:1.3em;margin-top:calc(var(--u)*-1.2)}
+.title footer{align-self:stretch}.title dl{display:flex;flex-wrap:wrap;gap:8px clamp(18px,2.6vw,48px);margin:0 0 6px;font-size:clamp(14px,1.75vh,18px);line-height:1.35}.title dl div{max-width:13.5em}.title .quiet{font-size:clamp(14px,1.6vh,16px)}.title dt{margin-bottom:5px;white-space:nowrap}.title dd{margin:0}.title kbd{min-width:1.1em;text-align:center}
+.title .tracks span{position:relative;z-index:1;display:block;padding-left:12px}
+@media (max-width:760px){.aside canvas,.aside .backdrop{transform:none}.title nav{flex-wrap:wrap}}
+@media (prefers-reduced-motion:reduce){#app canvas,.backdrop,.backdrop img,.title .go i{transition-duration:.01s}}

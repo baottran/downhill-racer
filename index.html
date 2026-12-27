@@ -6,8 +6,8 @@
 <style>
   html,body,#app{margin:0;height:100%;overflow:hidden;background:#0b1220;color:#eef3fb;font:500 16px/1.3 ui-sans-serif,system-ui,sans-serif}
   canvas{display:block}
-  #loading{position:fixed;inset:0;display:grid;place-items:center;letter-spacing:.08em}
+  #loading{position:fixed;inset:0;z-index:3;display:grid;place-items:center;pointer-events:none}#loading[hidden]{display:none}#loading.failed{background:#0b1220}
 </style>
 </head>
-<body><div id="app"></div><div id="loading">Loading the road</div><script type="module" src="/src/main.ts"></script></body>
+<body><div id="app"></div><div id="loading">Loading</div><script>try{if(sessionStorage.getItem("downhill.switch"))document.getElementById("loading").textContent=""}catch{}</script><script type="module" src="/src/main.ts"></script></body>
 </html>

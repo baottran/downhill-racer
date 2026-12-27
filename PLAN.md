@@ -281,3 +281,5 @@ Hawk Hill to San Francisco at sunset, 6.2 km: Redwoods, Hawk Hill, Headlands, Sw
 - The rider dresses for the weather: T-shirt, bare arms, sunglasses, hip pack and red helmet here, winter jacket on the fjord (`SUMMER` in `src/rider/figure.ts`).
 - `road.span` is the stretch on the bridge: no ground, no roadside strip, barriers 6.4 m from the centre line.
 - Tests run on the fjord unless they set `TRACK`; `src/bay/bay.test.ts` covers this track.
+- Title screen (`src/ui/index.ts`, `src/ui/backdrop.ts`): up before the game has loaded, over a still picture of the track, with the share loaded in the Ride button; pressing it early starts the run once ready. Every change of track, vehicle or style fades to a still, happens behind it, then fades back. Arrow keys or WASD move through it. A track is still a page load (`?track=`). The stills are in `public/title`: run `node tools/title-pictures.mjs` after changing the scenery at a track's `demo` spot or a drawing style.
+- Vehicle and style belong to each track: defaults in `track.ts` (`start`), the player's changes under `downhill.setups` (`setup`, `keepSetup` in `settings.ts`).
