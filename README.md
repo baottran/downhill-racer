@@ -1,6 +1,6 @@
 # Downhill Racer
 
-A downhill racing game for desktop browsers. Take a longboard or an AE86 down three mountain roads, drift through the bends and race the ghost of your best run.
+A downhill racing game for desktop browsers. Take a longboard or an AE86 down three mountain roads, drift through the bends, and race a rival or the ghost of your best run.
 
 ![The three tracks, and the manga look](docs/tracks.jpg)
 

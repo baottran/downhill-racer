@@ -244,6 +244,19 @@ detail; tumble animation; village detail; hairpins; run length down to 3 km.
 
 Alpine tunnel and Sierra golden-hour roads, traffic, endless mode, mobile.
 
+## Rival and realistic look (2026-12-26)
+
+- Rival (`src/ride/rival.ts`, drawn by `src/rider/rival.ts`): a second racer with the same physics and a scripted pilot. The "Race" row on the title screen and in settings picks one of Alone, Ghost, Easy, Medium (default) or Hard rival: ghost or rival, never both (`opponent` in `settings.ts`). When the player is more than 35 m in front the rival is carried forward along the road, up to 3.5, 5.5 or 7 m/s at 160 m, so a 300 m lead shrinks to well under 100 m in about a minute. A rival who is in front is mostly left alone; only Easy waits. All of it stops over the last 700 m. With the car, the rival drives a yellow RX-7 (`src/car/fd.ts`, shared parts in `src/car/parts.ts`); on the longboard they are a longboarder. `?rival=0..3` in debug addresses, 0 by default there.
+- Everything below is in the realistic look only; the drawn looks keep their own light. `&fx=` lists the effects to keep on: `ao,air,wet,taau,blur,bloom`.
+- `render/light.ts`: light and reflections from the whole sky (a small full-range cube map, made again as the evening goes on), and two shadow maps, a sharp one round the racers and a 150 m one ahead, both softer the further a shadow falls. The two are multiplied, so `mountainShadow` takes a root.
+- `render/air.ts`: light shafts cut by the wide shadow map, and a glow round lamps and headlights. Thick under trees, thin in the open, where it only washes the view out.
+- `render/mirror.ts`: the scene drawn small from below the road for wet asphalt (`wetness`): Tokyo Pass throughout, melt on the fjord, damp on the bridge. It uses the same three-picture format as the main pass on purpose: any other format compiles every material twice. Off on Low.
+- `render/detail.ts`: bumps, colour and roughness from the scans for bark, wood, concrete, stone and paint.
+- Every picture the effects read must be asked for before the first frame (see the `normal` line in `pipeline.ts`), for the same reason.
+- Cost at 2560x1440 on Medium: 2 to 5 ms a frame more than before.
+- Then trimmed (`trim` in `render/light.ts`): give small things `userData.reach` in metres. They are not drawn beyond it, and never in the wide shadow map or the reflection; nothing beyond 125 m is reflected except single large pieces. Blossom Road went from 6.1 to 3.2 million triangles a frame. Time a change like this by switching it on and off inside one running game: separate runs vary too much with what else the computer is doing.
+- Headlights point along the car's nose (`lightAim` in `corridor/contact.ts`), so they swing with a drift; the longboarder's head torch looks down the road.
+
 ## Second track: Golden Gate
 
 Hawk Hill to San Francisco at sunset, 6.2 km: Redwoods, Hawk Hill, Headlands, Switchbacks, then out onto the Golden Gate Bridge, with the finish line half way over (`road.finish`). Works with both vehicles, each with its own best run and ghost (`bay.mid`, `bay.mid.86`).

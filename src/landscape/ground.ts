@@ -47,7 +47,9 @@ export const bakedLight: N = lookup('light');
 const bakedHollow: N = lookup('hollow').x;
 export const bakedNormal: N = Fn(() => { const n = bakedLight.xy.mul(2).sub(1); return vec3(n.x, float(1).sub(n.dot(n)).max(0.01).sqrt(), n.y).normalize(); })();
 /** For any ground material: `m.receivedShadowNode = mountainShadow`. Lets far mountains block the last light. */
-export const mountainShadow: N = (shadow: N) => shadow.mul(bakedLight.w);
+/** Called once for each of the two shadow maps, which are multiplied together: hence the root. */
+const sunHere: N = (bakedLight.w as N).max(1e-4).sqrt();
+export const mountainShadow: N = (shadow: N) => shadow.mul(sunHere);
 export const skyVisibility: N = bakedLight.z;
 
 // ---- Broken-rock detail, seen from above and from both sides, at two sizes ----

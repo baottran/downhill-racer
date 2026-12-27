@@ -1,4 +1,5 @@
 // The Golden Gate Bridge: deck, stepped towers, main cables, hangers, stiffening truss. A little shorter than the real one, and it runs downhill.
+import { detail, GRAIN } from '../render/detail.ts';
 import * as THREE from 'three/webgpu';
 import { attribute, mix, mx_noise_float, smoothstep, vec3 } from 'three/tsl';
 import type { RoadQuery } from '../core/types.ts';
@@ -15,7 +16,7 @@ export function buildBridge(view: View, road: RoadQuery): void {
     const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.55, metalness: 0.05 }), wear = mx_noise_float((worldPos as N).mul(vec3(0.5, 0.12, 0.5))).mul(0.5).add(0.5);
     m.colorNode = mix(vec3(0.40, 0.050, 0.022), vec3(0.62, 0.095, 0.042), wear); if (wire) m.mrtNode = noInk;
     // Lit from below by the roadway lamps as it gets dark.
-    m.emissiveNode = (m.colorNode as N).mul(vec3(1, 0.62, 0.34)).mul(atmo.lamps as N).mul(smoothstep(190, 40, (worldPos as N).y)).mul(0.35); return m;
+    m.emissiveNode = (m.colorNode as N).mul(vec3(1, 0.62, 0.34)).mul(atmo.lamps as N).mul(smoothstep(190, 40, (worldPos as N).y)).mul(0.35); if (!wire) detail(m, GRAIN.paint); return m;
   };
   const steel = new Bars(), wires = new Bars(), stone = new Bars();
 
@@ -86,6 +87,6 @@ export function buildBridge(view: View, road: RoadQuery): void {
 
   const cube = new THREE.BoxGeometry(1, 1, 1), concrete = new THREE.MeshStandardNodeMaterial({ roughness: 0.95 }), stain = mx_noise_float((worldPos as N).mul(vec3(0.3, 0.08, 0.3))).mul(0.5).add(0.5);
   concrete.colorNode = mix(vec3(0.20, 0.185, 0.165), vec3(0.36, 0.335, 0.30), stain).mul(smoothstep(-1, 6, (worldPos as N).y).mul(0.6).add(0.4));
-  const thin = paint(true);
+  detail(concrete, GRAIN.concrete); const thin = paint(true);
   scatter(view, cube, paint(false), steel.list, 260); scatter(view, cube, thin, wires.list, 260); scatter(view, cube, concrete, stone.list, 4000);
 }

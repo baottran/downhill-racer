@@ -5,11 +5,12 @@ export interface SettingsValues {
   quality: number;                                        // 0 low, 1 medium, 2 high
   cartoon: number;                                        // 0 realistic, 1 cartoon, 2 manga, 3 watercolor
   tight: number; angle: number; keep: number;             // the drift, 0.5-1.5, 1 = as designed: see DriftFeel
-  ghost: number;                                          // 1 = race your best run
+  ghost: number;                                          // 1 = race your best run, when there is no rival: see `opponent`
+  rival: number;                                          // the other racer: 0 none, 1 easy, 2 medium, 3 hard
   vehicle: number;                                        // 0 longboard, 1 the 86
   track: number;                                          // place in TRACK_IDS: 0 fjord, 1 Golden Gate, 2 Tokyo Pass. Read by track.ts while the page loads
 }
-export const DEFAULTS: SettingsValues = { blur: 1, shake: 1, roll: 1, fov: 1, master: 0.8, effects: 1, music: 0.6, resolution: 0.7, quality: 1, cartoon: 1, tight: 1, angle: 1, keep: 1, ghost: 1, vehicle: 0, track: 0 };
+export const DEFAULTS: SettingsValues = { blur: 1, shake: 1, roll: 1, fov: 1, master: 0.8, effects: 1, music: 0.6, resolution: 0.7, quality: 1, cartoon: 1, tight: 1, angle: 1, keep: 1, ghost: 0, rival: 2, vehicle: 0, track: 0 };
 /** How drifting feels, set by the player. tight: how sharply it turns. angle: how far sideways it hangs. keep: how much speed a hard drift holds on to. */
 export type DriftFeel = Pick<SettingsValues, 'tight' | 'angle' | 'keep'>;
 /** Copies the player's choice into `out`, which the physics reads every step. Anything odd in storage counts as 1. */
@@ -19,11 +20,13 @@ export const driftFeel = (v: DriftFeel, out: DriftFeel = { tight: 1, angle: 1, k
 };
 /** What each graphics level means. Picking one also sets the sharpness slider, which can then be moved on its own. width: most pixels drawn across. */
 export const QUALITY = [
-  { name: 'Low', resolution: 0.55, shade: 0.35, shadow: 512, plants: 0.35, width: 1920 },
-  { name: 'Medium', resolution: 0.7, shade: 0.5, shadow: 1024, plants: 1, width: 2560 },
-  { name: 'High', resolution: 0.8, shade: 0.6, shadow: 2048, plants: 1, width: 2560 },
+  { name: 'Low', resolution: 0.55, shade: 0.35, air: 0.4, mirror: 0, shadow: 512, plants: 0.35, width: 1920 },
+  { name: 'Medium', resolution: 0.7, shade: 0.5, air: 0.5, mirror: 0.28, shadow: 1024, plants: 1, width: 2560 },
+  { name: 'High', resolution: 0.8, shade: 0.6, air: 0.6, mirror: 0.42, shadow: 2048, plants: 1, width: 2560 },
 ] as const;
 export const quality = (v: SettingsValues) => QUALITY[Math.max(0, Math.min(2, Math.round(v.quality)))] ?? QUALITY[1];
+/** Who you race: the rival or your ghost, never both. The rival comes first, as older saves have both switched on. */
+export const opponent = (v: Pick<SettingsValues, 'ghost' | 'rival'>): 'rival' | 'ghost' | null => (v.rival > 0 ? 'rival' : v.ghost > 0 ? 'ghost' : null);
 export const COMFORT: Partial<SettingsValues> = { blur: 0.35, shake: 0, roll: 0.25, fov: 0.3 };
 const KEY = 'downhill.settings';
 

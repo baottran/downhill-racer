@@ -1,4 +1,5 @@
 // Redwoods over the first kilometre, ferns at their feet, shafts of low sun between them, and dark clumps of cypress on the open hills.
+import { detail, GRAIN } from '../render/detail.ts';
 import * as THREE from 'three/webgpu';
 import { attribute, cameraPosition, cameraViewMatrix, float, instanceIndex, mix, mx_noise_float, normalWorldGeometry, positionLocal, positionWorld, smoothstep, texture, time, uv, vec3, vec4 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -87,6 +88,7 @@ export function buildTrees(view: View, road: RoadQuery, terrain: TerrainQuery): 
   const beyond: THREE.Object3D[] = [], bark = new THREE.MeshStandardNodeMaterial({ roughness: 1 }), p: N = worldPos, ridge = mx_noise_float(vec3(p.x.mul(3.4), p.y.mul(0.16), p.z.mul(3.4))).mul(0.5).add(0.5), age = mx_noise_float(p.mul(0.35)).mul(0.5).add(0.5);
   bark.colorNode = mix(vec3(0.030, 0.014, 0.009), vec3(0.20, 0.090, 0.050), smoothstep(0.25, 0.8, ridge)).mul(age.mul(0.7).add(0.6)); (bark as N).receivedShadowNode = mountainShadow;
   bark.emissiveNode = (bark.colorNode as N).mul(atmo.glow as N).mul((normalWorldGeometry as N).dot(atmo.glowDir as N).max(0)).mul(smoothstep(0.42, 0.62, mx_noise_float(p.mul(vec3(0.11, 0.05, 0.11))).mul(0.5).add(0.5))).mul(0.9); // patches of low sun
+  detail(bark, GRAIN.bark);
   const green = leaves('needles', vec3(0.008, 0.017, 0.007), vec3(0.060, 0.095, 0.026)), fernMat = leaves('fern', vec3(0.018, 0.040, 0.010), vec3(0.120, 0.190, 0.040)), dark = leaves('needles', vec3(0.007, 0.015, 0.008), vec3(0.045, 0.066, 0.024));
   const kinds = [11, 12, 13, 14].map((s) => redwood(s, false)), backs = [15, 16].map((s) => redwood(s, true)), r = rng(404);
   const near: THREE.Matrix4[][] = kinds.map(() => []), far: THREE.Matrix4[][] = backs.map(() => []), Q = new THREE.Quaternion(), E = new THREE.Euler(), P = new THREE.Vector3(), V = new THREE.Vector3();
@@ -108,7 +110,7 @@ export function buildTrees(view: View, road: RoadQuery, terrain: TerrainQuery): 
     const d = side * (5.9 + r() ** 1.7 * 17), w = road.toWorld(s, d), lush = noise3(w.x * 0.07, 4, w.z * 0.07) * 0.5 + 0.5; if (r() > lush * 1.25 * grove(w.x, w.z)) continue;
     const plant = stand(w.x, road.shoulderHeight(s, d) - 0.05, w.z, 0.7 + r() * 0.9, 0.3); if (!trodden(s, d) && !open(w.x, w.z, true)) ferns.push(plant);
   }
-  scatter(view, fern, fernMat, ferns, 60);
+  for (const o of scatter(view, fern, fernMat, ferns, 60)) o.userData.reach = 170;
 
   // Cypress in the folds of the headlands and along the city shore; coyote brush everywhere.
   const trees = [cypress(5, false), cypress(6, false), cypress(9, false)], backdrop = [cypress(5, true), cypress(6, true)], lots: THREE.Matrix4[][] = trees.map(() => []), hazy: THREE.Matrix4[][] = backdrop.map(() => []); let planted = 0;
@@ -124,7 +126,7 @@ export function buildTrees(view: View, road: RoadQuery, terrain: TerrainQuery): 
   const leafy = new THREE.MeshStandardNodeMaterial({ roughness: 0.95 }), dapple = mx_noise_float(p.mul(2.6)).mul(0.6).add(mx_noise_float(p.mul(7)).mul(0.4)).mul(0.5).add(0.5), tint = mx_noise_float(p.div(14)).mul(0.5).add(0.5);
   leafy.colorNode = mix(vec3(0.010, 0.020, 0.010), mix(vec3(0.050, 0.078, 0.026), vec3(0.085, 0.088, 0.030), tint), smoothstep(0.25, 0.8, dapple)).mul(attribute('shade', 'float') as N); (leafy as N).receivedShadowNode = mountainShadow;
   leafy.emissiveNode = (leafy.colorNode as N).mul(atmo.glow as N).mul((normalWorldGeometry as N).dot(atmo.glowDir as N).max(0)).mul(0.8);
-  const grey = new THREE.MeshStandardNodeMaterial({ roughness: 1 }); grey.colorNode = mix(vec3(0.045, 0.034, 0.028), vec3(0.17, 0.135, 0.110), mx_noise_float(p.mul(vec3(5, 0.9, 5))).mul(0.5).add(0.5)); (grey as N).receivedShadowNode = mountainShadow;
+  const grey = new THREE.MeshStandardNodeMaterial({ roughness: 1 }); grey.colorNode = mix(vec3(0.045, 0.034, 0.028), vec3(0.17, 0.135, 0.110), mx_noise_float(p.mul(vec3(5, 0.9, 5))).mul(0.5).add(0.5)); (grey as N).receivedShadowNode = mountainShadow; detail(grey, GRAIN.bark);
   trees.forEach((t, i) => { beyond.push(...scatter(view, t.wood, grey, lots[i], 260), ...scatter(view, t.crown, leafy, lots[i], 260), ...scatter(view, t.fringe!, dark, lots[i], 260)); });
   backdrop.forEach((t, i) => { beyond.push(...scatter(view, t.wood, grey, hazy[i], 500), ...scatter(view, t.crown, leafy, hazy[i], 500)); });
   const lump = new THREE.IcosahedronGeometry(1, 2), q = lump.attributes.position; for (let i = 0; i < q.count; i++) { const x = q.getX(i), y = q.getY(i), z = q.getZ(i), k = 0.82 + noise3(x * 2.3 + 5, y * 2.3, z * 2.3) * 0.42; q.setXYZ(i, x * k, Math.max(y * k * 0.75, -0.2), z * k); } lump.computeVertexNormals();

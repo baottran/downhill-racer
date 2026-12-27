@@ -6,7 +6,8 @@ import type { RideState, Vec3 } from '../core/types.ts';
 
 type N = any;
 const MAX = 900, G = 9.81;
-export function createSparks(parent: THREE.Object3D) {
+/** `lit`: with a light of its own. Every light costs every material, so only the player has one. */
+export function createSparks(parent: THREE.Object3D, lit = true) {
   const rand = rng(77), px = new Float64Array(MAX), py = new Float64Array(MAX), pz = new Float64Array(MAX), vx = new Float32Array(MAX), vy = new Float32Array(MAX), vz = new Float32Array(MAX);
   const age = new Float32Array(MAX).fill(9), life = new Float32Array(MAX).fill(1), size = new Float32Array(MAX), ground = new Float64Array(MAX * 4);
   const head = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3), tail = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3), info = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 2), 2);
@@ -29,7 +30,7 @@ export function createSparks(parent: THREE.Object3D) {
   // small and bright breaks them into a lattice.
   m.mrtNode = mrt({ velocity: vec4(0, 0, 1, float(0)) /* 0: no ink outline */ }) as N;
   const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.castShadow = false; parent.add(mesh);
-  const light = new THREE.PointLight(0xff8a35, 0, 5, 2); parent.add(light); // always present: adding a light later would rebuild every material
+  const light = new THREE.PointLight(0xff8a35, 0, 5, 2); if (lit) parent.add(light); // always present: adding a light later would rebuild every material
 
   let next = 0, owed = 0, power = 0; const at = new THREE.Vector3();
   function spawn(p: Vec3, f: Vec3, r: Vec3, u: Vec3, ride: RideState, fwd: number, out: number, up: number, long: number) {

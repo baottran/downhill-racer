@@ -1,21 +1,30 @@
 // Everything written on the screen: riding display, title, pause, settings and results.
 import type { FrameInfo, RoadQuery, System, Vehicle } from '../core/types.ts';
-import { COMFORT, DEFAULTS, QUALITY, quality, type Settings, type SettingsValues } from '../core/settings.ts';
+import { opponent, COMFORT, DEFAULTS, QUALITY, quality, type Settings, type SettingsValues } from '../core/settings.ts';
 import { areaNames } from '../core/road.ts';
 import { when, type BoardData } from '../core/scoreboard.ts';
 import { track, TRACKS, type TrackId } from '../core/track.ts';
 import { clock, gap, type Best, type RunResult, type Verdict } from '../core/run-log.ts';
 import type { MenuInput } from '../core/input.ts';
+import { LEVELS } from '../ride/rival.ts';
 import './style.css';
 
 export type Screen = 'ride' | 'title' | 'pause' | 'settings' | 'results' | 'scores';
+/** The drawing style buttons, on the title screen and in the settings. */
+/** Nobody (0), your ghost (-1), or the rival at one of its levels. */
+const FOES = `<button data-foe="0">Alone</button><button data-foe="-1">Ghost</button>${LEVELS.slice(1).map((l, i) => `<button data-foe="${i + 1}" title="Race the rival">${l.name} rival</button>`).join('')}`;
+const STYLES = ['Realistic', 'Cartoon', 'Manga', 'Watercolor'].map((n, i) => `<button data-style="${i}">${n}</button>`).join('');
+
 export interface UiActions { start(): void; resume(): void; restart(): void; title(): void; settings(): void; back(): void; scores(): void; board(t: TrackId, v: Vehicle): BoardData; pick(v: Vehicle): void; go(t: TrackId): void }
 export interface Ui extends System {
   show(screen: Screen): void;
-  results(r: RunResult, v: Verdict | null): void;
+  /** `foe`: the rival's level and finishing time, when there was one. */
+  results(r: RunResult, v: Verdict | null, foe?: { level: string; time: number } | null): void;
   best(b: Best | null, ghost?: boolean): void;
   /** Seconds behind the ghost, negative when ahead, null without one. */
   rival(gap: number | null): void;
+  /** The other racer: seconds and metres they are ahead (negative: behind), null without one. */
+  race(gap: number | null, metres: number): void;
   /** Which vehicle's name, keys and tips to show. */
   vehicle(v: Vehicle): void;
   /** Pad steps while a menu is open. */
@@ -52,13 +61,16 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
   el.innerHTML = `
   <div class="hud">
     <div class="left"><div class="time">0:00.00</div><div class="section"></div><div class="split"></div><div class="rival"></div></div>
+    <div class="race" hidden><b></b><span></span></div>
     <div class="points"><b>0</b><span>×1.0</span></div>
     <div class="pops" aria-live="polite"></div><div class="hint"></div>
     <div class="speed"><b>0</b> mph<div class="gauge"><i></i></div></div>
   </div>
   <section class="menu title" hidden><h1>Downhill Racer</h1>
     <div class="pick" role="group" aria-label="Track">${Object.values(TRACKS).map((t) => `<button data-track="${t.id}" aria-pressed="${t === track}" title="${t.place}">${t.name}</button>`).join('')}</div>
-    <div class="pick" role="group" aria-label="Vehicle"><button data-ride="board">Longboard</button><button data-ride="86">AE86</button></div><p class="best"></p>
+    <div class="pick" role="group" aria-label="Vehicle"><button data-ride="board">Longboard</button><button data-ride="86">AE86</button></div>
+    <div class="pick foes" role="group" aria-label="Race against"><span>Race</span>${FOES}</div>
+    <div class="pick foes" role="group" aria-label="Drawing style"><span>Style</span>${STYLES}</div><p class="best"></p>
     <nav><button data-do="start">Ride</button><button data-do="scores">Best times</button><button data-do="settings">Settings</button></nav>
     <dl></dl><p class="quiet"></p></section>
   <section class="menu pause" hidden><h2>Paused</h2>
@@ -72,7 +84,7 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
     <div class="tables"></div><nav class="row"><button data-do="back">Done</button></nav></section>`;
   const $ = <T extends HTMLElement = HTMLElement>(q: string) => el.querySelector<T>(q)!;
   const speed = $('.speed b'), gauge = $('.gauge i'), section = $('.section'), time = $('.time'), split = $('.split'), rival = $('.rival'), points = $('.points b'), times = $('.points span'), pops = $('.pops'), hint = $('.hint'), hud = $('.hud');
-  let hints = HINTS, screen: Screen = 'ride', best: Best | null = null, hinted = -1, splitAt = -9, wasPoints = '', wasTime = '', wasRival = '';
+  let hints = HINTS, screen: Screen = 'ride', best: Best | null = null, hinted = -1, splitAt = -9, wasPoints = '', wasTime = '', wasRival = '', wasRace = '', leading = 0;
 
   // ---- Settings ----
   const sliders = new Map<keyof SettingsValues, HTMLInputElement>();
@@ -85,12 +97,16 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
     row.append(name, input, out); $('.sliders').appendChild(row); sliders.set(key, input);
   }
   const styles = document.createElement('div'); styles.className = 'pick styles'; styles.setAttribute('role', 'group'); styles.setAttribute('aria-label', 'Drawing style');
-  styles.innerHTML = ['Realistic', 'Cartoon', 'Manga', 'Watercolor'].map((n, i) => `<button data-style="${i}">${n}</button>`).join('');
+  styles.innerHTML = STYLES;
   { const h = document.createElement('h3'); h.textContent = 'Drawing style'; $('.sliders').append(h, styles); }
-  const race = document.createElement('label'), tick = document.createElement('input'); race.className = 'tick'; tick.type = 'checkbox'; race.append('Race the ghost of your best run', tick);
-  { const h = document.createElement('h3'); h.textContent = 'Racing'; $('.sliders').append(h, race); }
-  tick.addEventListener('change', () => settings.set({ ghost: +tick.checked }));
-  const unwatch = settings.watch((v) => { tick.checked = v.ghost > 0; for (const b of styles.querySelectorAll('button')) b.setAttribute('aria-pressed', String(+b.dataset.style! === v.cartoon)); el.classList.toggle('manga', v.cartoon === 2); el.classList.toggle('wash', v.cartoon === 3); for (const [k, i] of sliders) { i.value = String(v[k]); (i.nextElementSibling as HTMLOutputElement).value = k === 'quality' ? quality(v).name : `${Math.round(v[k] * 100)}%`; } });
+  const race = document.createElement('div'); race.className = 'pick styles'; race.setAttribute('role', 'group'); race.setAttribute('aria-label', 'Race against'); race.innerHTML = FOES;
+  { const h = document.createElement('h3'); h.textContent = 'Race against (from the next start)'; $('.sliders').append(h, race); }
+  let haunted = false; // there is a best run to race
+  const bests = () => {
+    const ghost = opponent(settings.values) === 'ghost'; $('.results [data-do=start]').textContent = ghost && haunted ? 'Race your ghost' : 'Ride again';
+    $('.best').textContent = [best ? `Best time ${clock(best.time)}   Best score ${Math.round(best.score).toLocaleString('en')}` : '', ghost && !haunted ? 'Finish a run to get a ghost to race' : ''].filter(Boolean).join('   ');
+  };
+  const unwatch = settings.watch((v) => { const foe = opponent(v) === 'rival' ? v.rival : opponent(v) ? -1 : 0; bests(); for (const b of el.querySelectorAll<HTMLElement>('[data-foe]')) b.setAttribute('aria-pressed', String(+b.dataset.foe! === foe)); for (const b of el.querySelectorAll<HTMLElement>('[data-style]')) b.setAttribute('aria-pressed', String(+b.dataset.style! === v.cartoon)); el.classList.toggle('manga', v.cartoon === 2); el.classList.toggle('wash', v.cartoon === 3); for (const [k, i] of sliders) { i.value = String(v[k]); (i.nextElementSibling as HTMLOutputElement).value = k === 'quality' ? quality(v).name : `${Math.round(v[k] * 100)}%`; } });
   const MOTION = ['blur', 'shake', 'roll', 'fov'] as const, motion = (v: Partial<SettingsValues>) => settings.set(Object.fromEntries(MOTION.map((k) => [k, v[k] ?? DEFAULTS[k]])));
 
   // ---- Best times ----
@@ -108,7 +124,7 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
   // ---- Menus ----
   el.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button'); if (!b) return;
-    if (b.dataset.style) settings.set({ cartoon: +b.dataset.style }); else if (b.dataset.scores) scores(b.dataset.scores as TrackId); else if (b.dataset.track) act.go(b.dataset.track as TrackId); else if (b.dataset.ride) act.pick(b.dataset.ride as Vehicle); else if (b.dataset.set) motion(b.dataset.set === 'full' ? DEFAULTS : COMFORT); else act[b.dataset.do as Exclude<keyof UiActions, 'pick' | 'go' | 'board'>]();
+    if (b.dataset.foe) settings.set({ rival: Math.max(0, +b.dataset.foe), ghost: +(b.dataset.foe === '-1') }); else if (b.dataset.style) settings.set({ cartoon: +b.dataset.style }); else if (b.dataset.scores) scores(b.dataset.scores as TrackId); else if (b.dataset.track) act.go(b.dataset.track as TrackId); else if (b.dataset.ride) act.pick(b.dataset.ride as Vehicle); else if (b.dataset.set) motion(b.dataset.set === 'full' ? DEFAULTS : COMFORT); else act[b.dataset.do as Exclude<keyof UiActions, 'pick' | 'go' | 'board'>]();
   });
   const open = () => (screen === 'ride' ? null : el.querySelector<HTMLElement>(`.menu.${screen}`));
   const move = (by: number) => {
@@ -146,7 +162,7 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
       for (const m of el.querySelectorAll<HTMLElement>('.menu')) m.hidden = !m.classList.contains(s);
       const f = open()?.querySelector<HTMLElement>(s === 'settings' ? 'input' : 'nav button'); if (f) f.focus(); else (document.activeElement as HTMLElement | null)?.blur();
     },
-    best(b, ghost) { best = b; $('.results [data-do=start]').textContent = ghost && settings.values.ghost > 0 ? 'Race your ghost' : 'Ride again'; $('.best').textContent = b ? `Best time ${clock(b.time)}   Best score ${Math.round(b.score).toLocaleString('en')}` : ''; },
+    best(b, ghost) { best = b; haunted = !!ghost; bests(); },
     vehicle(v) {
       const car = v === '86'; hints = car ? CAR_HINTS : HINTS; hinted = -1;
       $('.title dl').innerHTML = (car ? CAR_KEYS : KEYS).map(([k, t]) => `<dt>${k.split(' ').map((x) => `<kbd>${x}</kbd>`).join(' ')}</dt><dd>${t}</dd>`).join('');
@@ -157,10 +173,18 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
       const t = gap === null ? '' : `Ghost ${Math.abs(gap) < 0.05 ? '' : gap < 0 ? '−' : '+'}${Math.abs(gap).toFixed(1)}`;
       if (t === wasRival) return; rival.textContent = wasRival = t; rival.className = `rival ${Math.abs(gap ?? 0) < 0.05 ? '' : gap! < 0 ? 'up' : 'down'}`;
     },
-    results(r, v) {
+    race(gap, metres) {
+      const box = $('.race'); if (gap === null) { if (wasRace) { box.hidden = true; wasRace = ''; leading = 0; } return; }
+      // Side by side the place stays as it was, so it does not flicker.
+      const now = metres > 1.5 ? 2 : metres < -1.5 ? 1 : leading || (metres > 0 ? 2 : 1), t = `${Math.abs(gap) < 0.05 ? 'Side by side' : `${Math.abs(gap).toFixed(1)} s ${metres > 0 ? 'behind' : 'ahead'}`}`, all = now + t;
+      if (leading && now !== leading) pop(now === 1 ? 'You take the lead' : 'Rival takes the lead', now === 1 ? '' : 'bad'); leading = now;
+      if (all === wasRace) return; wasRace = all; box.hidden = false; box.className = `race ${now === 1 ? 'up' : 'down'}`; box.children[0].textContent = now === 1 ? '1st' : '2nd'; box.children[1].textContent = t;
+    },
+    results(r, v, foe) {
       const from = v?.before ?? null, line = (k: string, x: string) => `<div><dt>${k}</dt><dd>${x}</dd></div>`;
-      const names = road.sections.map((q) => q.name);
-      $('.sheet').innerHTML = `
+      const names = road.sections.map((q) => q.name), won = !!foe && r.time <= foe.time;
+      $('.results h2').textContent = foe ? (won ? 'You won' : 'Rival won') : 'Finished';
+      $('.sheet').innerHTML = `${foe ? `<p class="verdict">${Math.abs(r.time - foe.time).toFixed(2)} s ${won ? 'ahead of' : 'behind'} the rival (${foe.level})</p>` : ''}
         <div class="big"><div><small>Time</small><b>${clock(r.time)}</b><em>${v?.newTime ? (from ? `New best, ${gap(r.time - from.time)}` : 'First time on the board') : from ? `Best ${clock(from.time)}` : ''}</em></div>
         <div><small>Score</small><b>${Math.round(r.score).toLocaleString('en')}</b><em>${v?.newScore ? (from ? 'New best' : '') : from ? `Best ${Math.round(from.score).toLocaleString('en')}` : ''}</em></div></div>
         <div class="cols"><dl>${line('Top speed', `${Math.round(r.top * MPH)} mph`)}${line('Full momentum', `${r.rush.toFixed(0)} s`)}${line('Clean drifts', String(r.drifts))}${line('Longest drift', `${r.longest.toFixed(1)} s`)}${line('Near misses', String(r.nearMisses))}${line('Crashes', String(r.crashes))}</dl>
@@ -170,7 +194,7 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
       if (m.y) move(m.y);
       const f = document.activeElement;
       if (m.x) { if (f instanceof HTMLInputElement && f.type === 'range') { f.value = String(Number(f.value) + m.x * 0.1); f.dispatchEvent(new Event('input')); } else move(m.x); }
-      if (m.ok && (f instanceof HTMLButtonElement || f === tick) && open()?.contains(f)) (f as HTMLElement).click();
+      if (m.ok && f instanceof HTMLButtonElement && open()?.contains(f)) f.click();
     },
     update({ ride, events, paused, time: now }: FrameInfo) {
       if (screen === 'title' || paused) return;
@@ -191,6 +215,7 @@ export function createUi(parent: HTMLElement, road: RoadQuery, settings: Setting
         case 'nearMiss': pop(`Near miss${plus(e.points)}`); break;
         case 'boost': if (e.phase === 3) pop('Full momentum', 'ice'); break;
         case 'crash': pop('Crashed', 'bad'); break;
+        case 'bump': shout('ドン', now); break;
         case 'section': { const was = wasRival ? undefined : best?.splits[e.index - 1]; if (was !== undefined) { const d = ride.time - was; split.textContent = gap(d); split.className = `split ${d <= 0 ? 'up' : 'down'}`; splitAt = now; } } break;
       }
       if (now - splitAt > 4 && split.textContent) split.textContent = '';

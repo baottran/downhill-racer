@@ -26,8 +26,9 @@ export function createCarMotion(model: ReturnType<typeof createCarModel>) {
   };
 }
 
-export function createCar(view: Pick<View, 'world'>): System & { readonly root: THREE.Group; show(on: boolean): void } {
-  const material = carPaint(), model = createCarModel(material), motion = createCarMotion(model), tyres = createTyres(view.world); model.root.name = 'car'; view.world.add(model.root);
+/** `other`: the rival's car, in red and without the lettering. */
+export function createCar(view: Pick<View, 'world'>, other = false): System & { readonly root: THREE.Group; show(on: boolean): void } {
+  const material = carPaint(), model = createCarModel(material, false, other), motion = createCarMotion(model), tyres = createTyres(view.world); model.root.name = 'car'; view.world.add(model.root);
   return {
     root: model.root,
     show(on) { model.root.visible = on; tyres.marks.visible = on; tyres.reset(true); tyres.smoke.visible = false; },

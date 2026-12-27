@@ -121,6 +121,8 @@ export type GameEvent =
   /** 1: a burst out of a drift or near miss. 2: a held tuck reaching full flight. 3: momentum full, the top level opens. */
   | { type: 'boost'; phase: 1 | 2 | 3; power: number }
   | { type: 'wobbleWarning' }
+  /** The player and the rival touched. side: where the rival is. */
+  | { type: 'bump'; side: -1 | 1; force: number }
   | { type: 'crash'; cause: 'wobble' | 'edge' | 'drop' | 'spin' }
   | { type: 'respawn' }
   | { type: 'section'; index: number }

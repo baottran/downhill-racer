@@ -26,14 +26,15 @@ kbd{font:600 .82em ui-sans-serif,system-ui,sans-serif;display:inline-block;paddi
 .menu button:hover{background:#ffffff1f}.menu button:focus-visible,.menu button:focus{outline:none;background:#f3f7ff;color:#0b1220;text-shadow:none}
 .title dl{display:grid;grid-template-columns:auto 1fr;gap:7px 16px;margin:0}.title dt{text-align:right}.title dd{margin:0}
 .sliders{display:grid;gap:8px;width:min(560px,100%)}
-.sliders label.tick{grid-template-columns:1fr auto}.sliders .tick input{width:22px;margin-right:16px}
 .sliders label{display:grid;grid-template-columns:1fr 200px 64px;gap:16px;align-items:center}.sliders output{text-align:right}
 .sliders input{width:100%;accent-color:#ffc369;height:22px;margin:0}.sliders input:focus-visible{outline:2px solid #f3f7ff;outline-offset:3px;border-radius:6px}
 .results .big{display:flex;gap:56px;margin-bottom:20px}.results .big b{display:block;font-size:52px;font-weight:650;line-height:1.1}.results em{font-style:normal;color:#ffc369;min-height:1.3em;display:block}
 .results small{font-size:15px;opacity:.75}.results .cols{display:flex;flex-wrap:wrap;gap:12px 56px}.results dl{margin:0;min-width:250px}.results dl div{display:flex;justify-content:space-between;gap:24px;padding:4px 0}.results dt{opacity:.8}.results dd{margin:0;font-weight:600}.results i{font-style:normal;font-size:.88em;margin-left:6px}
 @media (max-width:640px){.sliders label{grid-template-columns:1fr 64px}.sliders label span{grid-column:1/-1}.results .big{gap:28px}.results .big b{font-size:36px}}
 @media (max-height:920px){.settings{gap:10px}.settings .sliders{gap:3px}.settings h3{margin-top:7px}.settings h2{font-size:34px}.settings .pick button{font-size:17px;padding:4px 16px}}
-@media (max-height:640px){.menu{justify-content:flex-start;gap:12px}.menu h1{font-size:56px}}
+@media (max-height:900px){.title{gap:11px}.title h1{font-size:64px}.title .pick button{font-size:18px;padding:4px 14px}.title nav{gap:0}.title nav button{font-size:22px;padding:6px 14px}.title dl{gap:4px 16px}}
+@media (max-height:680px){.title{gap:7px;padding-top:14px;padding-bottom:14px}.title h1{font-size:44px}.title .pick{padding:2px}.title .pick button{font-size:16px;padding:3px 12px}.title nav button{font-size:19px;padding:4px 14px}.title dl{gap:1px 16px;font-size:14px}}
+@media (max-height:640px){.menu{justify-content:flex-start;gap:12px}.menu:not(.title) h1{font-size:56px}}
 @media (prefers-reduced-motion:reduce){.pop{animation-duration:1.7s;animation-name:fade}@keyframes fade{0%,100%{opacity:0}15%,75%{opacity:1}}}
 .pick{display:flex;gap:4px;padding:4px;border-radius:12px;background:#0b122080;border:1px solid #fff3}.menu .pick button{font-size:20px;padding:6px 18px}
 .menu .pick button[aria-pressed=true]{background:#ffc369;color:#0b1220;text-shadow:none}.menu .pick button:focus-visible{outline:2px solid #f3f7ff;outline-offset:2px}.menu .pick button[aria-pressed=false]:focus{background:#ffffff2e;color:inherit}
@@ -55,3 +56,6 @@ kbd{font:600 .82em ui-sans-serif,system-ui,sans-serif;display:inline-block;paddi
 .wash .speed b{color:#2c2a30!important}.wash.dim{background:linear-gradient(90deg,#f8f5eef2,#f8f5eec4 45%,#f8f5ee30 80%)}.wash .menu button:hover{background:#2c2a301f}.wash .menu button:focus-visible,.wash .menu button:focus{background:#2c2a30;color:#f8f5ee;text-shadow:none}
 .wash .pick{background:#fffdf7b3;border-color:#2c2a3040}.wash .menu .pick button[aria-pressed=true]{background:#2f7fa8;color:#fff;text-shadow:none}.wash .menu .pick button[aria-pressed=false]:focus{background:#2c2a3026;color:inherit}.wash .menu .pick button:focus-visible{outline-color:#2c2a30}
 .wash .sliders input{accent-color:#2f7fa8}.wash .sliders input:focus-visible{outline-color:#2c2a30}.wash .results em,.wash .scores td.ahead b{color:#b2431c}.wash .scores small.fresh{color:#1c7a48}.wash .scores th,.wash .scores td{border-color:#2c2a3026}
+.race{left:50%;top:26px;transform:translateX(-50%);display:flex;align-items:baseline;gap:12px;white-space:nowrap}.race b{font-size:34px;font-weight:700;line-height:1}.race span{font-size:18px;font-weight:600;color:#f3f7ff;opacity:.9}.race[hidden]{display:none}.wash .race span{color:#2c2a30}
+.foes{align-items:center}.foes span{padding:0 6px 0 14px;font-weight:600;opacity:.75}.results .verdict{font-size:20px;font-weight:600;margin-bottom:18px}
+.styles button{white-space:nowrap;padding-inline:10px}

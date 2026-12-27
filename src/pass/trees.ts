@@ -1,4 +1,5 @@
 // Cedars over the shrine road and on the slopes, cherry trees arching over the blossom road, and their petals coming down.
+import { detail, GRAIN } from '../render/detail.ts';
 import * as THREE from 'three/webgpu';
 import { attribute, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, float, Fn, fract, instanceIndex, mix, mrt, mx_noise_float, normalWorldGeometry, positionGeometry, positionLocal, smoothstep, texture, time, uniform, uv, varying, vec3, vec4 } from 'three/tsl';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -55,13 +56,13 @@ function blossom(map?: N, dark: N = vec3(0.34, 0.085, 0.155), light: N = vec3(0.
   m.colorNode = map ? vec4(c, map.a) : c; const below: N = (normalWorldGeometry as N).y.mul(-0.35).add(0.62);
   m.emissiveNode = c.mul(vec3(1.0, 0.60, 0.50).mul(map ? float(0.36 * glow) : below.mul(0.42 * glow)).add((headlight as N).mul(0.8)));
   if (map) { m.normalNode = (cameraViewMatrix as N).mul(vec4((normalWorldGeometry as N).mul(0.4).add(vec3(0, 0.7, 0)), 0)).xyz.normalize(); const w: N = (time as N).add(float(instanceIndex as N).mul(1.7)); m.positionNode = (positionLocal as N).add(vec3(w.sin(), 0, w.mul(0.8).cos()).mul(0.05).mul((uv() as N).y)); }
-  m.mrtNode = noInk; (m as N).receivedShadowNode = mountainShadow; return m;
+  m.mrtNode = noInk; (m as N).receivedShadowNode = (dark: N) => mountainShadow(dark.mul(0.55).add(0.45)); return m; // petals let light through
 }
 
 export function buildTrees(view: View, road: RoadQuery, terrain: TerrainQuery): void {
   const r = rng(1192), stand = footing(road, terrain), clear = hallClearing(road), p: N = worldPos;
   const bark = new THREE.MeshStandardNodeMaterial({ roughness: 1 }), ridge = mx_noise_float(vec3(p.x.mul(3.4), p.y.mul(0.16), p.z.mul(3.4))).mul(0.5).add(0.5), c: N = mix(vec3(0.030, 0.017, 0.013), vec3(0.17, 0.085, 0.055), smoothstep(0.25, 0.8, ridge));
-  bark.colorNode = c; bark.emissiveNode = c.mul((headlight as N).add(vec3(1, 0.5, 0.2).mul(0.10))); (bark as N).receivedShadowNode = mountainShadow;
+  bark.colorNode = c; bark.emissiveNode = c.mul((headlight as N).add(vec3(1, 0.5, 0.2).mul(0.10))); (bark as N).receivedShadowNode = mountainShadow; detail(bark, GRAIN.bark);
   const green = leaves('needles', vec3(0.006, 0.018, 0.014), vec3(0.040, 0.085, 0.050)), fernMat = leaves('fern', vec3(0.014, 0.040, 0.016), vec3(0.085, 0.165, 0.055));
   const kinds = [21, 22, 23].map((s) => redwood(s, false)), backs = [25, 26].map((s) => redwood(s, true)), near: THREE.Matrix4[][] = kinds.map(() => []), far: THREE.Matrix4[][] = backs.map(() => []), slopes: THREE.Matrix4[][] = backs.map(() => []);
   const E = new THREE.Euler(), Q = new THREE.Quaternion(), tree = (x: number, y: number, z: number, k: number, lean = 0.03) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), Q.setFromEuler(E.set((r() - 0.5) * lean, r() * 6.283, (r() - 0.5) * lean)), new THREE.Vector3(k, k, k));
@@ -81,7 +82,7 @@ export function buildTrees(view: View, road: RoadQuery, terrain: TerrainQuery): 
   // Ferns along the shrine road.
   const parts: THREE.BufferGeometry[] = []; for (let i = 0; i < 9; i++) parts.push(card(1.15, 0.42, 0.55 + (i % 3) * 0.15, 1).rotateX(-0.55 - (i % 2) * 0.25).rotateY(i * 0.698 + (i % 2) * 0.3));
   const ferns: THREE.Matrix4[] = []; for (let s = 0; s < 1000; s += 0.5) for (const side of [-1, 1]) { const d = side * (6.9 + r() ** 1.7 * 15), w = road.toWorld(s, d); if (r() < (noise3(w.x * 0.07, 4, w.z * 0.07) * 0.5 + 0.5) * 1.1 * grove(w.x, w.z) && !clear(w.x, w.z)) ferns.push(tree(w.x, road.shoulderHeight(s, d) - 0.05, w.z, 0.6 + r() * 0.8, 0.3)); }
-  scatter(view, mergeGeometries(parts)!, fernMat, ferns, 60);
+  for (const o of scatter(view, mergeGeometries(parts)!, fernMat, ferns, 60)) o.userData.reach = 170;
 
   // Cherry trees: a close row on each side whose crowns meet over the road, a looser one behind, and more scattered over the hillside.
   const cherries = [41, 42, 43].map((s) => cherry(s, false)), hazy = [44, 45].map((s) => cherry(s, true)), row: THREE.Matrix4[][] = cherries.map(() => []), back: THREE.Matrix4[][] = hazy.map(() => []); let n = 0;
@@ -97,9 +98,9 @@ export function buildTrees(view: View, road: RoadQuery, terrain: TerrainQuery): 
   }
   const leafDark = vec3(0.012, 0.034, 0.026), leafLight = vec3(0.075, 0.150, 0.080), leafCloud = blossom(undefined, leafDark, leafLight, 0.12), leafSpray = blossom(texture(flowers()), leafDark, leafLight, 0.12);
   const cloudMat = blossom(), sprayMat = blossom(texture(flowers())), dark = new THREE.MeshStandardNodeMaterial({ roughness: 1 }), wood: N = mix(vec3(0.020, 0.013, 0.014), vec3(0.085, 0.055, 0.050), mx_noise_float(p.mul(vec3(2, 9, 2))).mul(0.5).add(0.5));
-  dark.colorNode = wood; dark.emissiveNode = wood.mul((headlight as N).add(vec3(1, 0.62, 0.42).mul(0.30))); (dark as N).receivedShadowNode = mountainShadow;
-  oaks.forEach((t, i) => { scatter(view, t.wood, dark, wild[i], 90); scatter(view, t.cloud, leafCloud, wild[i], 90); scatter(view, t.sprays!, leafSpray, wild[i], 90); });
-  cherries.forEach((t, i) => { scatter(view, t.wood, dark, row[i], 80); scatter(view, t.cloud, cloudMat, row[i], 80); scatter(view, t.sprays!, sprayMat, row[i], 80); }); hazy.forEach((t, i) => { scatter(view, t.wood, dark, back[i], 160); scatter(view, t.cloud, cloudMat, back[i], 160); });
+  dark.colorNode = wood; dark.emissiveNode = wood.mul((headlight as N).add(vec3(1, 0.62, 0.42).mul(0.30))); (dark as N).receivedShadowNode = mountainShadow; detail(dark, GRAIN.wood);
+  oaks.forEach((t, i) => { scatter(view, t.wood, dark, wild[i], 90); scatter(view, t.cloud, leafCloud, wild[i], 90); for (const o of scatter(view, t.sprays!, leafSpray, wild[i], 90)) o.userData.reach = 170; });
+  cherries.forEach((t, i) => { scatter(view, t.wood, dark, row[i], 80); scatter(view, t.cloud, cloudMat, row[i], 80); for (const o of scatter(view, t.sprays!, sprayMat, row[i], 80)) o.userData.reach = 170; }); hazy.forEach((t, i) => { scatter(view, t.wood, dark, back[i], 160); scatter(view, t.cloud, cloudMat, back[i], 160); });
 }
 
 /** Petals drifting down round the camera, thickest under the trees. */

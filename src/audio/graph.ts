@@ -164,6 +164,7 @@ export class SoundGraph {
         this.lastBite = t; break;
       case 'scrape': this.rub = RUB[e.edge]; this.rubForce = e.force; this.rubSide = e.side; this.lastRub = t; break;
       case 'impact': this.impact(e.edge, 0.45 + 0.55 * clamp(e.force, 0, 1), e.side * 0.5, t); break;
+      case 'bump': this.hits.play(t, THUD, 0.25 + 0.6 * e.force, e.side * 0.4); this.hits.play(t, CLACK, 0.3 + 0.4 * e.force, e.side * 0.5, 0.8); break;
       case 'nearMiss': this.hits.play(t, NEAR, 0.4 + 0.4 * u, e.side * 0.9, 1.15 - 0.4 * clamp(e.clearance, 0, 1)); break;
       case 'boost':
         if (e.phase === 3) { this.hits.play(t, SURGE, 1, 0, 0.7); this.hits.play(t + 0.08, SURGE, 0.6, 0, 1.5); this.hits.play(t + 0.1, BELL, 0.6, 0, 0.5); break; }

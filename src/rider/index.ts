@@ -4,7 +4,7 @@ import type { FrameInfo, RoadQuery, RoadSample, System, Vec3, RideState } from '
 import { clamp } from '../core/noise.ts';
 import type { View } from '../render/pipeline.ts';
 import { buildBoard } from './board.ts';
-import { buildFigure, paintedMaterial } from './figure.ts';
+import { buildFigure, paintedMaterial, rivalFigure } from './figure.ts';
 import { createMotion, keepOff, type Motion } from './motion.ts';
 import { track } from '../core/track.ts';
 import { createSparks } from './sparks.ts';
@@ -13,13 +13,14 @@ import { createRig, type Rig } from './skeleton.ts';
 export interface RiderSystem extends System { readonly motion: Motion; readonly rig: Rig; readonly root: THREE.Group; readonly triangles: number; readonly figure: THREE.BufferGeometry; show(on: boolean): void }
 
 /** `road` is optional. With it, the head turns towards the next bend before the body leans. */
-export function createRider(view: Pick<View, 'world'>, road?: RoadQuery): RiderSystem {
+/** `other`: the player's figure, to make the rival from it in other colours. */
+export function createRider(view: Pick<View, 'world'>, road?: RoadQuery, other?: THREE.BufferGeometry): RiderSystem {
   const root = new THREE.Group(), rig = createRig(), motion = createMotion(rig), material = paintedMaterial(), board = buildBoard(material);
   // Bones stay out of the scene at the origin; the mesh carries the position.
-  const body = new THREE.SkinnedMesh(buildFigure(rig.joints), material);
+  const body = new THREE.SkinnedMesh(other ? rivalFigure(other) : buildFigure(rig.joints), material);
   body.bindMode = THREE.DetachedBindMode; body.bind(rig.skeleton, new THREE.Matrix4()); body.castShadow = body.receiveShadow = true; body.frustumCulled = false;
   root.add(body, board.mesh); view.world.add(root);
-  const sparks = createSparks(view.world), foot = new THREE.Vector3();
+  const sparks = createSparks(view.world, !other), foot = new THREE.Vector3();
   /** On the pass the hands are bare, so the sparks come from the trucks under the board. */
   const under = (r: RideState) => foot.set(r.position.x, r.position.y, r.position.z).addScaledVector(r.forward as THREE.Vector3, -0.12).addScaledVector(r.right as THREE.Vector3, -0.3 * Math.sign(r.slideAngle));
   const m = new THREE.Matrix4(), f = new THREE.Vector3(), glove = new THREE.Vector3(), hit = new THREE.Vector3();

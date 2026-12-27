@@ -305,7 +305,7 @@ function parts(j: Joints): Part[] {
 export const PUCK_ALONG = 0.047, PUCK_FACE = 0.037;
 
 export function buildFigure(j: Joints = defaultJoints()): THREE.BufferGeometry {
-  const pos: number[] = [], nor: number[] = [], col: number[] = [], toon: number[] = [], rough: number[] = [], si: number[] = [], sw: number[] = [], index: number[] = [];
+  const pos: number[] = [], nor: number[] = [], col: number[] = [], toon: number[] = [], rough: number[] = [], si: number[] = [], sw: number[] = [], index: number[] = [], runs: [string, number, number][] = [];
   const id = Object.fromEntries(ALL.map((n, i) => [n, i])) as Record<BoneName, number>;
   for (const part of parts(j)) {
     const s = surface(part.sdf, part.box, part.h), base = pos.length / 3;
@@ -317,13 +317,30 @@ export function buildFigure(j: Joints = defaultJoints()): THREE.BufferGeometry {
       for (let k = 0; k < 4; k++) { si.push(top[k]?.[0] ?? 0); sw.push((top[k]?.[1] ?? 0) / t); }
     }
     for (const i of s.index) index.push(i + base);
+    runs.push([part.name, base, pos.length / 3]);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('paint', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('rough', new THREE.Float32BufferAttribute(rough, 1));
   g.setAttribute('toon', new THREE.Float32BufferAttribute(toon, 3));
   g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
-  g.setIndex(index); return g;
+  g.setIndex(index); g.userData.parts = runs; return g;
+}
+
+/** The other racer: the same body in other colours. [part, colours to look for (light, dark), what they become, in the drawn looks]. */
+type Dye = [string, number[], number[], number[], number[], number[]];
+const DYES: Dye[] = SCHOOL ? [['jacket', JACKET, JACKET_DARK, [0.040, 0.052, 0.105], [0.015, 0.020, 0.045], [0.055, 0.075, 0.170]], ['trousers', TROUSERS, TROUSERS_DARK, [0.165, 0.160, 0.155], [0.075, 0.073, 0.072], [0.30, 0.29, 0.29]]]
+  : SUMMER ? [['jacket', JACKET, JACKET_DARK, [0.52, 0.29, 0.025], [0.26, 0.13, 0.010], [0.86, 0.50, 0.040]], ['shell', SHELL, SHELL, [0.035, 0.24, 0.29], [0.035, 0.24, 0.29], [0.03, 0.42, 0.50]], ['trousers', TROUSERS, TROUSERS_DARK, [0.040, 0.060, 0.105], [0.016, 0.024, 0.045], [0.09, 0.14, 0.26]]]
+  : [['jacket', JACKET, JACKET_DARK, [0.050, 0.235, 0.255], [0.018, 0.088, 0.100], [0.05, 0.42, 0.46]], ['shell', SHELL, SHELL, [0.66, 0.68, 0.70], [0.66, 0.68, 0.70], [0.92, 0.93, 0.95]]];
+export function rivalFigure(from: THREE.BufferGeometry): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(from.attributes)) g.setAttribute(k, k === 'paint' || k === 'toon' ? a.clone() : a); g.setIndex(from.index);
+  const paint = g.attributes.paint, toon = g.attributes.toon;
+  for (const [part, light, dark, to, toDark, flat] of DYES) for (const [name, a, b] of from.userData.parts as [string, number, number][]) if (name === part) for (let i = a; i < b; i++) {
+    const c = [paint.getX(i), paint.getY(i), paint.getZ(i)], way = light.map((v, k) => v - dark[k]), long = way.reduce((s, v) => s + v * v, 0), t = long ? clamp(c.reduce((s, v, k) => s + (v - dark[k]) * way[k], 0) / long, 0, 1.2) : 1;
+    if (Math.hypot(...c.map((v, k) => v - dark[k] - way[k] * t)) > 0.03) continue; // skin, lining, belt and seams stay
+    paint.setXYZ(i, ...(to.map((v, k) => toDark[k] + (v - toDark[k]) * t) as [number, number, number])); toon.setXYZ(i, flat[0], flat[1], flat[2]);
+  }
+  return g;
 }
 
 /** View-space normal of a surface raised by `h` metres, worked out from neighbouring pixels. */

@@ -1,6 +1,6 @@
 import { GPUTimer } from 'three/webgpu';
 import { createRoad } from './core/road.ts';
-import { driftFeel, Settings } from './core/settings.ts';
+import { opponent, driftFeel, Settings } from './core/settings.ts';
 import { Input } from './core/input.ts';
 import { EventQueue } from './core/events.ts';
 import { Records, RunLog } from './core/run-log.ts';
@@ -8,14 +8,17 @@ import { Scoreboard } from './core/scoreboard.ts';
 import { Ghost, GhostRecorder } from './core/ghost.ts';
 import { asset } from './core/asset.ts';
 import { Replay } from './core/replay.ts';
-import { blendState, copyState, createRideState } from './core/ride-state.ts';
-import type { FrameInfo, InputState, ResetReason, RideState, System, Vehicle } from './core/types.ts';
+import { blendState, copyState, createRideState, deriveWorld } from './core/ride-state.ts';
+import type { FrameInfo, InputState, ResetReason, RideState, System, TimedEvent, Vehicle } from './core/types.ts';
 import { createView } from './render/pipeline.ts';
 import { createRideSim, respawnPoint } from './ride/sim.ts';
 import { autopilot } from './ride/autopilot.ts';
 import { carPilot, createCarSim } from './ride/car.ts';
 import { createRider } from './rider/index.ts';
 import { createGhost } from './rider/ghost.ts';
+import { createRivalView } from './rider/rival.ts';
+import { createRival, GRID, LEVELS, raceGap } from './ride/rival.ts';
+import { setRivalContact } from './corridor/contact.ts';
 import { createCar } from './car/index.ts';
 import { loadSurfaces } from './render/surfaces.ts';
 import { loadTerrain } from './landscape/terrain.ts';
@@ -32,11 +35,12 @@ import { createUi, type Screen } from './ui/index.ts';
 
 // Debug options: ?s=2400 start there  &speed=30 rolling (m/s)  &auto=1 scripted driver  &replay=1 recorded run
 //   &ghost=1 race the recorded run, &lead=1 seconds ahead  &rate=6 fast-forward  &clock=6 seconds already gone by  &keep=1 save the result anyway
+//   &rival=0..3 races the other racer: none, easy, medium, hard (none by default with these options)
 //   &track=fjord|bay|pass picks the track without saving it
 //   &drive=86|board picks the vehicle without saving it
 //   &look=real|cartoon|manga|watercolor picks the drawing style without saving it
 //   &screen=title|pause|settings|results opens that screen (any of these options skips the title otherwise)
-//   &shot=90 step exactly 90 frames, then hold still for a screenshot  &hud=0  &gl=1 WebGL2  &fx=ao,taau,blur,bloom
+//   &shot=90 step exactly 90 frames, then hold still for a screenshot  &hud=0  &gl=1 WebGL2  &fx=ao,air,wet,taau,blur,bloom
 const q = new URLSearchParams(location.search), num = (k: string, d: number) => (q.has(k) ? Number(q.get(k)) : d);
 const w = window as unknown as { __ready?: boolean; __info?: unknown; __gpu?: number[] };
 const STEP = 1 / 120;
@@ -65,13 +69,16 @@ async function start() {
   });
   const replay = q.has('replay') ? new Replay(await (await fetch(asset('data/replay.json'))).json(), road) : null;
   const car = createCar(view);
-  const rider = createRider(view, road), ghost = createGhost(view, rider.figure), recorder = new GhostRecorder();
+  const rider = createRider(view, road), ghost = createGhost(view, rider.figure), foe = createRivalView(view, road, rider.figure), rival = createRival(road), recorder = new GhostRecorder();
   const stand = q.has('ghost') ? await (await fetch(asset('data/replay.json'))).json() : null;
-  let rival: Ghost | null = null;
-  settings.watch((v) => ghost.show(v.ghost > 0));
+  let past: Ghost | null = null;
+  /** How strong a rival this run has, 0 for none, and everything that happened to them since the last frame. */
+  let against = 0; const theirs: TimedEvent[] = [];
+  settings.watch((v) => ghost.show(!!stand || opponent(v) === 'ghost'));
   // The camera goes first: it also keeps the world centred on the rider.
-  const systems: System[] = [createCamera(view, road, settings), createLandscape(view, road, terrain), createCorridor(view, road, terrain, settings), ...(track.id === 'bay' ? [(await import('./bay/index.ts')).createBay(view, road, terrain, settings)] : track.id === 'pass' ? [(await import('./pass/index.ts')).createPass(view, road, terrain, settings)] : []), createLife(view, road, terrain), createFireworks(view, road), rider, car, ghost, createSpindrift(view, settings), createTrails(view), createAudio(settings, road), ui];
+  const systems: System[] = [createCamera(view, road, settings), createLandscape(view, road, terrain), createCorridor(view, road, terrain, settings), ...(track.id === 'bay' ? [(await import('./bay/index.ts')).createBay(view, road, terrain, settings)] : track.id === 'pass' ? [(await import('./pass/index.ts')).createPass(view, road, terrain, settings)] : []), createLife(view, road, terrain), createFireworks(view, road), rider, car, ghost, foe, createSpindrift(view, settings), createTrails(view), createAudio(settings, road), ui];
   for (const s of systems) await s.init?.();
+  view.finish();
   /** Swaps what is on the road. */
   function board(v: Vehicle) { vehicle = v; ({ sim, pilot, records } = garage[v]); rider.show(v === 'board'); car.show(v === '86'); ui.vehicle(v); ui.best(records.best, !!records.ghost); }
   board(vehicle);
@@ -96,8 +103,11 @@ async function start() {
     if (reason === 'respawn') return;
     log.clear(); recorder.clear(); done = 0; let_go = false;
     if (reason !== 'teleport') records.refresh();
-    const run = reason === 'teleport' ? null : stand ?? (startS === 0 ? records.ghost : null);
-    rival = run && new Ghost(run, road, startS, num('lead', 0)); ghost.race(rival, vehicle);
+    const run = reason === 'teleport' ? null : stand ?? (startS === 0 && opponent(settings.values) === 'ghost' ? records.ghost : null);
+    past = run && new Ghost(run, road, startS, num('lead', 0)); ghost.race(past, vehicle);
+    against = reason === 'teleport' || replay ? 0 : q.has('rival') || debug ? num('rival', 0) : settings.values.rival; against = Math.max(0, Math.min(LEVELS.length - 1, Math.round(against) || 0)); theirs.length = 0;
+    if (against) { rival.reset(vehicle, against, s, v); sim.state.d = GRID.player; deriveWorld(sim.state, road); copyState(sim.state, prev); copyState(sim.state, draw); }
+    foe.race(against ? rival.state : null, vehicle); foe.reset?.(reason, rival.state); if (!against) setRivalContact(null);
     if (!demoing()) recorder.step(sim.state);
   }
   /** Space, or A on a pad, pressed afresh during the show. */
@@ -130,10 +140,11 @@ async function start() {
         while (hold >= STEP) {
           copyState(sim.state, prev);
           sim.step(STEP, useAuto || demo ? pilot(sim.state, road, auto) : input.riding ? input.poll() : IDLE, (e) => queue.push(e, sim.state.time));
+          if (against) rival.step(STEP, sim.state, (e) => queue.push(e, sim.state.time), (e) => theirs.push({ ...e, time: sim.state.time }));
           hold -= STEP; if (!demo) recorder.step(sim.state);
           if (sim.state.mode === 'crashed' && sim.state.speed === 0 && sim.state.crashTime > 1.2) { const at = respawnPoint(road, sim.state.s); jump(at.s, at.speed, 'respawn'); queue.push({ type: 'respawn' }, sim.state.time); }
         }
-        blendState(prev, sim.state, hold / STEP, draw, road); events = [...events, ...queue.drain()];
+        blendState(prev, sim.state, hold / STEP, draw, road); if (against) { rival.blend(hold / STEP); setRivalContact(rival.state, vehicle); foe.hear(theirs.splice(0)); } events = [...events, ...queue.drain()];
         if (demo) { if (sim.state.mode === 'finished') jump(DEMO, 30, 'teleport'); events = []; }
         else {
           log.add(draw, events, dt * rate);
@@ -142,12 +153,13 @@ async function start() {
             b.area(i, splits[i] - (i ? splits[i - 1] : 0), now); if (e.type === 'finish') b.run(e.time, e.score, now);
           }
           // Let the rider roll out under the finish gate before the results come up.
-          if (sim.state.mode === 'finished' && screen === 'ride' && ((done += dt) > outro || skipped())) { ui.results(log.result, keep ? records.offer(log.result, recorder.data) : null); ui.best(records.best, !!records.ghost); show('results'); }
+          if (sim.state.mode === 'finished' && screen === 'ride' && ((done += dt) > outro || skipped())) { ui.results(log.result, keep ? records.offer(log.result, recorder.data) : null, against ? { level: LEVELS[against].name, time: rival.outcome() } : null); ui.best(records.best, !!records.ghost); show('results'); }
         }
       }
     } else if (input.riding) input.poll();
     app.classList.toggle('finale', outro > 2 && done > 0.8 && screen === 'ride');
-    ui.rival(rival && !demo && settings.values.ghost > 0 && draw.mode !== 'finished' ? rival.gap(draw.time, draw.s) : null);
+    ui.rival(past && !demo && (stand || opponent(settings.values) === 'ghost') && draw.mode !== 'finished' ? past.gap(draw.time, draw.s) : null);
+    ui.race(against && !demo && draw.mode !== 'finished' ? raceGap(draw, rival.state) : null, rival.state.s - draw.s);
     const info: FrameInfo = { dt, time, ride: draw, events, paused, vehicle };
     view.updateAtmosphere(Math.min(1, draw.s / (road.finish + 70)), draw);
     for (const s of systems) s.update(info);

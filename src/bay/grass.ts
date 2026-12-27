@@ -55,7 +55,7 @@ export function createGrass(view: View, road: RoadQuery, settings: Settings) {
     }
     lists.forEach((list, i) => {
       if (!list.length) return; for (let j = list.length - 1; j > 0; j--) { const h = Math.floor(r() * (j + 1)); [list[j], list[h]] = [list[h], list[j]]; } // so drawing fewer thins evenly
-      const im = new THREE.InstancedMesh(shapes[i], m, list.length); list.forEach((x, j) => im.setMatrixAt(j, x)); im.position.set(mid.x, mid.y, mid.z); im.receiveShadow = true; im.computeBoundingSphere(); im.name = 'grass'; im.visible = false; view.world.add(im); lots.push({ mesh: im, s: from + LOT / 2, full: list.length });
+      const im = new THREE.InstancedMesh(shapes[i], m, list.length); list.forEach((x, j) => im.setMatrixAt(j, x)); im.userData.flat = true; im.position.set(mid.x, mid.y, mid.z); im.receiveShadow = true; im.computeBoundingSphere(); im.name = 'grass'; im.visible = false; view.world.add(im); lots.push({ mesh: im, s: from + LOT / 2, full: list.length });
     });
   }
   let share = 1; settings.watch((v) => { share = quality(v).plants; });

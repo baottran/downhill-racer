@@ -6,9 +6,12 @@ import type { View } from '../render/pipeline.ts';
 import { quality, type Settings } from '../core/settings.ts';
 import { atmo, skyBase, worldPos } from '../render/sky.ts';
 import { glowSide, groundSurface, mountainShadow, skyVisibility } from '../landscape/ground.ts';
-import { contactShade, headlight, setContact } from './contact.ts';
+import { contactShade, headlight, lightAim, setContact } from './contact.ts';
 import { manga, roadStrokes } from '../render/manga.ts';
 import { cartoon } from '../render/cartoon.ts';
+import { detail, GRAIN } from '../render/detail.ts';
+import { aimAir } from '../render/air.ts';
+import { dampFrom, mirrored, reflection } from '../render/mirror.ts';
 import { scan, scanAll } from '../render/surfaces.ts';
 import { buildProps, loadProps } from './props.ts';
 import { clamp, fbm, lerp, noise3, rng, smoothstep as ss } from '../core/noise.ts';
@@ -25,7 +28,7 @@ const CHUNK = 100;
 const BEYOND = [0.08, 0.2, 0.36, 0.54, 0.74, 0.96, 1.2, 1.45, 1.7, 1.95, 2.2, 2.5, 3, 3.8, 5, 6.8, 9.2, 12.5, 17, 23, 31];
 
 export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuery, settings: Settings): System {
-  let unwatch = () => {};
+  let unwatch = () => {}; const aim = new THREE.Vector3();
   const group = new THREE.Group();
 
   function grid(rows: number, cols: number, at: (r: number, c: number, out: number[]) => void, extra: Record<string, { size: number; fn: (r: number, c: number) => number[] }>, centre: THREE.Vector3, flip: boolean): THREE.BufferGeometry {
@@ -84,11 +87,14 @@ export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuer
     const wetN = mx_noise_float(worldPos.mul(vec3(0.34, 0, 0.34)).add(40)).mul(0.7).add(mx_noise_float(worldPos.mul(vec3(1.3, 0, 1.3))).mul(0.18)).add(mx_noise_float(worldPos.mul(vec3(0.03, 0, 0.03)).add(9)).mul(0.35));
     const puddle = smoothstep(0.44, 0.56, wetN.add(smoothstep(2.0, 3.6, d.abs()).mul(0.16))).mul(smoothstep(0.8, 0.3, fine.r)).mul(track.snow ? 0.9 : 0);
     const surface = mix(mix(base, track.snow ? vec3(0.62, 0.64, 0.66) : mix(vec3(0.72, 0.36, 0.025), vec3(0.66, 0.65, 0.61), step(1, d.abs())), paint.mul(0.88)), base.mul(0.45), puddle);
-    m.colorNode = surface.mul(roofed.mul(-0.62).add(1)).mul(contactShade);
+    // Realistic look: rain or meltwater lying in the low parts of the scanned surface, deepest in broad patches and worn wheel tracks.
+    const pond = smoothstep(track.night ? -0.30 : 0.0, track.night ? 0.42 : 0.5, wetN.add(tracks.mul(0.10)).add(seam.mul(0.2))), damp: N = (mirrored as N).mul(pond.mul(0.75).add(0.25)).mul(track.night ? 1 : 0.8).toVar(), film: N = damp.mul(smoothstep(1.25, 0.55, stone.g.mul(0.6).add(fine.r.mul(0.6)))).mul(paint.mul(-0.4).add(1)).clamp().toVar();
+    m.colorNode = surface.mul(damp.mul(-0.38).add(1)).mul(roofed.mul(-0.62).add(1)).mul(contactShade);
     // Cartoon: broad flat sheets of meltwater that throw the last glow back at you.
     const sheet: N = smoothstep(0.10, 0.14, wetN.add(patch.sub(0.5).mul(0.25))).mul(cartoon).mul(roofed.oneMinus()).mul(track.snow ? 1 : 0);
     if (!track.snow) (m as N).receivedShadowNode = mountainShadow; // shade and sun pools under the trees
-    m.roughnessNode = mix(float(0.86).sub(tracks.mul(0.12)), float(0.16), puddle);
+    m.aoNode = roofed.mul((cartoon as N).oneMinus()).mul(-0.85).add(1); // no open sky to mirror under a roof
+    m.roughnessNode = mix(mix(float(0.92).sub(tracks.mul(0.14)).sub(stone.g.sub(0.8).mul(0.16)).sub(mend.mul(0.10)).add(seam.mul(-0.25)).sub(paint.mul(0.22)).clamp(0.3, 1), float(0.34), film.mul(0.85)), float(0.16), puddle);
     const far = smoothstep(4, 45, (positionWorld as N).sub(cameraPosition).length());
     const grain: N = (texture(tex.normal, vec2(d, s).mul(0.5)) as N).xy.mul(2).sub(1), t = vec2(grain.x.negate(), grain.y.negate()).mul(0.45).add(dent.mul(0.8)).mul(float(1).sub(far)).mul(float(1).sub(puddle));
     const across: N = attribute('aAcross', 'vec3'), ahead: N = across.cross(normalWorldGeometry as N).negate();
@@ -97,7 +103,8 @@ export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuer
     const fres = float(1).sub(max((normalWorld as N).dot(eye.negate()), 0)).pow(5);
     // Sky sheen: strong in puddles, faint at grazing angles everywhere.
     const toGlow: N = r.dot((atmo.glowDir as N)).max(0), shine: N = mix(atmo.zenith, (atmo.glow as N).mul(0.55), toGlow.pow(5)).mul(sheet).mul(0.55);
-    m.emissiveNode = shine.add(skyBase(vec3(r.x, r.y.abs(), r.z)).mul(fres.mul(mix(float(0.14), float(0.8), puddle)).add(puddle.mul(0.02))).mul(roofed.mul(-0.8).add(1)).add(surface.mul(vec3(1.0, 0.58, 0.25)).mul(
+    const metres: N = (positionWorld as N).sub(cameraPosition).length(), pictured: N = reflection(mix(float(0.75), float(0.12), film.max(puddle)), t.mul(0.018), metres), water: N = film.mul(0.9).max(puddle.mul((mirrored as N).min(1))).mul(fres.mul(1.25).add(0.05)).mul(pictured.a).toVar();
+    m.emissiveNode = pictured.rgb.mul(water).add(shine).add(skyBase(vec3(r.x, r.y.abs(), r.z)).mul(fres.mul(mix(float(0.14), float(0.8), puddle)).add(puddle.mul(0.02)).mul(water.sign().mul(pictured.a).mul(film.max(puddle)).oneMinus())).mul(roofed.mul(-0.8).add(1)).add(surface.mul(vec3(1.0, 0.58, 0.25)).mul(
       // Lamplight: a gentle ripple in the galleries (hard pools would flash about three times a second), pools under the street lamps.
       roofed.mul(pool(LAMP_EVERY, 5).mul(0.35).add(0.65)).mul(3.0).add(street.mul(pool(STREET_EVERY, 4.6)).mul(smoothstep(6.5, 0, d.add(2).abs())).mul(3.4))
       .add(lantern.mul(pool(STREET_EVERY / 2, 3.0)).mul(smoothstep(0.6, 4.2, d.abs()).mul(0.75).add(0.25)).mul(3.6))))).add(surface.mul(headlight));
@@ -147,11 +154,11 @@ export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuer
 
   return {
     async init() {
-      view.world.add(group); const props = await loadProps();
+      if (road.span) dampFrom(road.span[0]); view.world.add(group); const props = await loadProps();
       const roadMat = roadMaterial(), sideMat = sideMaterial();
       const steel = new THREE.MeshStandardNodeMaterial({ roughness: 0.42, metalness: 0.35, side: THREE.DoubleSide });
       const scuff = mx_noise_float(worldPos.mul(vec3(1.2, 7, 1.2))).mul(0.5).add(0.5);
-      steel.colorNode = mix(vec3(0.20, 0.215, 0.235), vec3(0.42, 0.44, 0.47), scuff);
+      steel.colorNode = mix(vec3(0.20, 0.215, 0.235), vec3(0.42, 0.44, 0.47), scuff); steel.roughnessNode = mix(float(0.62), float(0.26), smoothstep(0.25, 0.7, scuff));
       const eye = normalize((positionWorld as N).sub(cameraPosition)), rr = reflect(eye, normalWorld);
       steel.emissiveNode = skyBase(vec3(rr.x, rr.y.abs(), rr.z)).mul(float(1).sub(max((normalWorld as N).dot(eye.negate()), 0)).pow(4).mul(0.45).add(0.05));
 
@@ -170,7 +177,7 @@ export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuer
         add(grid(CHUNK / 2 + 1, HALF * 2 + 1, (r, c, out) => {
           const d = (c / HALF - 1) * HALF_WIDTH; road.toWorld(s0 + r * 2, d, 0.03 * (1 - (d / HALF_WIDTH) ** 2), w); out[0] = w.x; out[1] = w.y; out[2] = w.z;
         }, { aAcross: { size: 3, fn: (r) => { const q = road.sample(s0 + r * 2).right; return [q.x, q.y, q.z]; } }, aRoad: { size: 2, fn: (r, c) => [(c / HALF - 1) * HALF_WIDTH, r * 2] }, aLit: { size: 3, fn: (r) => { const s = s0 + r * 2; return [cover(s), roadLight(s), s0 / CHUNK]; } },
-          uv: { size: 2, fn: (r, c) => [(c / HALF - 1) * HALF_WIDTH * 0.5, r] } }, centre, false), roadMat);
+          uv: { size: 2, fn: (r, c) => [(c / HALF - 1) * HALF_WIDTH * 0.5, r] } }, centre, false), roadMat).userData.road = true;
 
         for (const side of [-1, 1] as const) {
           const cols = 3 + BEYOND.length;
@@ -225,14 +232,14 @@ export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuer
         R.set(p.right.x, p.right.y, p.right.z); U.set(p.up.x, p.up.y, p.up.z); F.set(-p.forward.x, -p.forward.y, -p.forward.z);
         Q.setFromRotationMatrix(M.makeBasis(R, U, F)); return new THREE.Matrix4().compose(P.set(w.x, w.y, w.z), Q, scale);
       };
-      const instanced = (geo: THREE.BufferGeometry, mat: THREE.Material, list: THREE.Matrix4[]) => {
+      const instanced = (geo: THREE.BufferGeometry, mat: THREE.Material, list: THREE.Matrix4[], reach?: number) => {
         // Split by distance along the road so off-screen groups are skipped.
         const size = 240;
         for (let i = 0; i < list.length; i += size) {
           const part = list.slice(i, i + size), c = new THREE.Vector3().setFromMatrixPosition(part[part.length >> 1]);
           const im = new THREE.InstancedMesh(geo, mat, part.length), local = new THREE.Matrix4();
           part.forEach((m, j) => { local.copy(m); local.elements[12] -= c.x; local.elements[13] -= c.y; local.elements[14] -= c.z; im.setMatrixAt(j, local); });
-          im.position.copy(c); im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); group.add(im);
+          im.position.copy(c); im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); if (reach) im.userData.reach = reach; group.add(im);
         }
       };
       const rnd = rng(11), posts: THREE.Matrix4[] = [], blocks: THREE.Matrix4[] = [], markers: THREE.Matrix4[] = [], boards: THREE.Matrix4[] = [];
@@ -251,7 +258,7 @@ export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuer
       }
       instanced(new THREE.BoxGeometry(0.09, 0.62, 0.14), steel, posts);
       const stone = new THREE.MeshStandardNodeMaterial({ roughness: 0.95 });
-      stone.colorNode = mix(vec3(0.07, 0.075, 0.085), vec3(0.2, 0.2, 0.21), mx_noise_float(worldPos.mul(5)).mul(0.5).add(0.5));
+      stone.colorNode = mix(vec3(0.07, 0.075, 0.085), vec3(0.2, 0.2, 0.21), mx_noise_float(worldPos.mul(5)).mul(0.5).add(0.5)); detail(stone, GRAIN.stone);
       const block = new THREE.BoxGeometry(0.55, 0.62, 1.35, 3, 3, 5); { const p = block.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), n = noise3(x * 4 + 9, y * 4, z * 4) * 0.05; p.setXYZ(i, x * (1 + n) * (y > 0.2 ? 0.88 : 1), y + n, z * (y > 0.2 ? 0.94 : 1) + n); } block.computeVertexNormals(); }
       instanced(block, stone, blocks);
       const marker = new THREE.MeshStandardNodeMaterial({ roughness: 0.6 });
@@ -267,18 +274,18 @@ export function createCorridor(view: View, road: RoadQuery, terrain: TerrainQuer
         const e = road.edge(s, side), at = road.toWorld(s, side * 4.4), dens = noise3(at.x * 0.06, 8, at.z * 0.06) * 0.5 + 0.5;
         if (e.type === 'snow' || aloft(s) || rnd() > 0.15 + dens * 0.6) continue;
         const wall = e.type === 'rock', d = wall ? e.offset - 0.75 + rnd() ** 2 * 0.95 : HALF_WIDTH + 0.25 + rnd() * (e.offset - HALF_WIDTH + 0.6), r = 0.03 + rnd() ** 3 * (wall ? 0.3 : 0.12);
-        const snowy = track.snow && rnd() < 0.3 * (1 - s / road.length) + 0.05;
+        const snowy = rnd() < 0.3 * (1 - s / road.length) + 0.05 && !!track.snow && cover(s) === 0;
         size.set(r * (0.8 + rnd() * 0.7), r * (0.6 + rnd() * 0.4), r * (0.8 + rnd() * 0.7));
         const m = place(s, side * d, 0).multiply(spin.makeRotationY(rnd() * 6.3)).scale(size); m.elements[13] = road.shoulderHeight(s, side * d) + r * 0.25;
         (snowy ? lumps : stones).push(m);
       }
       const pebble = new THREE.IcosahedronGeometry(1, 1); { const p = pebble.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 1 + noise3(x * 1.7 + 4, y * 1.7, z * 1.7) * 0.45; p.setXYZ(i, x * k, y * k, z * k); } pebble.computeVertexNormals(); }
-      instanced(pebble, stone, stones);
+      instanced(pebble, stone, stones, 110);
       const ice = new THREE.MeshStandardNodeMaterial({ roughness: 0.9 }); ice.colorNode = vec3(0.55, 0.63, 0.76);
-      instanced(pebble, ice, lumps);
+      instanced(pebble, ice, lumps, 110);
       buildRush(group, road, place, instanced); buildGates(group, road, place, instanced); const thin = buildProps(group, road, props); unwatch = settings.watch((v) => thin(quality(v).plants));
       if (boards.length) instanced(new THREE.BoxGeometry(1.1, 0.5, 0.03), board, boards);
     },
-    update({ ride, vehicle }) { setContact(ride, vehicle); },
+    update({ ride, vehicle }) { setContact(ride, vehicle); aimAir(view, road, ride, vehicle === '86', lightAim(ride, vehicle === '86', aim)); },
   };
 }

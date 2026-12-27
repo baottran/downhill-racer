@@ -1,4 +1,5 @@
 // Things that exist to rush past: galleries with lamps overhead, snow poles, road studs, street lamps.
+import { detail, GRAIN } from '../render/detail.ts';
 import * as THREE from 'three/webgpu';
 import { attribute, float, mix, mx_noise_float, smoothstep, vec3 } from 'three/tsl';
 import type { RoadQuery } from '../core/types.ts';
@@ -18,6 +19,7 @@ export function buildRush(group: THREE.Group, road: RoadQuery, place: Place, ins
   concrete.colorNode = mix(vec3(0.075, 0.078, 0.085), vec3(0.20, 0.20, 0.205), mould.mul(0.7).add(pits.mul(0.3)));
   // Lamplight from below on roof and columns, only inside the galleries.
   concrete.emissiveNode = concrete.colorNode!.mul(vec3(1.0, 0.56, 0.24)).mul(0.55) as N;
+  detail(concrete, GRAIN.concrete); concrete.side = THREE.FrontSide;
   const lamp = new THREE.MeshStandardNodeMaterial({ roughness: 1 }); lamp.colorNode = vec3(0.1); lamp.emissiveNode = vec3(1.0, 0.60, 0.26).mul(9);
 
   const columns: THREE.Matrix4[] = [], beams: THREE.Matrix4[] = [], lamps: THREE.Matrix4[] = [], w = { x: 0, y: 0, z: 0 };

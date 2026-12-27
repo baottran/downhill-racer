@@ -4,45 +4,16 @@ import { positionGeometry, uniform, vec3 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, lerp, smoothstep } from '../core/noise.ts';
 import { keepSharp } from '../render/pipeline.ts';
-import { KIND, ribs } from './paint.ts';
+import { ribs } from './paint.ts';
+import { AMBER, BLACK, box, CABIN, CLEAR, dress, FOG, GLASS, line, PLATE, panel, quad, RED, rod, soften, STEEL, TRIM, wheelGeometry, WHITE, type P3 } from './parts.ts';
+import { FD_LAMPS, FD_SIZE, fdGeometry, fdLettering } from './fd.ts';
 
 type N = any;
-type P3 = [number, number, number];
 export const CAR_SIZE = { wide: 0.81, long: 2.05, wheel: 0.30, axle: 1.2, track: 0.70 };
 /** Door lettering, badges and number plate. Fine for playing at home; set to false before putting the game online. */
 export const LETTERING = true;
-const WHITE = [0.80, 0.81, 0.80], BLACK = [0.020, 0.020, 0.024], TRIM = [0.010, 0.010, 0.012], GLASS = [0.022, 0.028, 0.040], CABIN = [0.05, 0.022, 0.022], AMBER = [0.85, 0.27, 0.02], RED = [0.50, 0.012, 0.015], CLEAR = [0.72, 0.72, 0.70], PLATE = [0.70, 0.71, 0.69], FOG = [0.95, 0.72, 0.03];
-const RUBBER = [0.016, 0.016, 0.018], RIM = [0.115, 0.118, 0.128], DISC = [0.062, 0.060, 0.062], STEEL = [0.45, 0.46, 0.48], SILL = 0.185, TWO_TONE = 0.475, ARCH = 0.365;
+const SILL = 0.185, TWO_TONE = 0.475, ARCH = 0.365;
 
-/** Colour, roughness and kind, as `carPaint` expects them. */
-function dress(g: THREE.BufferGeometry, c: number[], rough: number): THREE.BufferGeometry {
-  const flat = g.index ? g.toNonIndexed() : g, n = flat.attributes.position.count, fill = (v: number[]) => new THREE.Float32BufferAttribute(Array.from({ length: n * v.length }, (_, i) => v[i % v.length]), v.length);
-  flat.deleteAttribute('uv'); flat.setAttribute('paint', fill(c)); flat.setAttribute('toon', fill(c[2] > 0.6 ? c.map((x) => x * 0.72) : c)); /* white paint stays below the glow */ flat.setAttribute('rough', fill([rough]));
-  flat.setAttribute('kind', fill([c === GLASS ? KIND.glass : c === AMBER || c === RED || c === CLEAR || c === FOG ? KIND.lens : KIND.paint])); return flat;
-}
-/** A curved panel: `at(u, v)` for u and v from 0 to 1. Smooth inside, crisp where it meets the next one. Faces along `out`. */
-function panel(nu: number, nv: number, at: (u: number, v: number) => P3, out: P3, c: number[], rough: number): THREE.BufferGeometry {
-  const pos: number[] = [], ix: number[] = [];
-  for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) pos.push(...at(i / nu, j / nv));
-  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const a = i * (nv + 1) + j, b = a + nv + 1; ix.push(a, b, a + 1, a + 1, b, b + 1); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(ix); g.computeVertexNormals();
-  let facing = 0; const n = g.attributes.normal; for (let i = 0; i < n.count; i++) facing += n.getX(i) * out[0] + n.getY(i) * out[1] + n.getZ(i) * out[2];
-  if (facing < 0) { for (let i = 0; i < ix.length; i += 3) [ix[i + 1], ix[i + 2]] = [ix[i + 2], ix[i + 1]]; g.setIndex(ix); g.computeVertexNormals(); }
-  return dress(g, c, rough);
-}
-const quad = (a: P3, b: P3, c: P3, d: P3, out: P3, col: number[], rough = 0.35) => panel(1, 1, (u, v) => [0, 1, 2].map((k) => lerp(lerp(a[k], b[k], u), lerp(d[k], c[k], u), v)) as P3, out, col, rough);
-const box = (x: number, y: number, z: number, w: number, h: number, l: number, c: number[], rough = 0.4) => dress(new THREE.BoxGeometry(w, h, l).translate(x, y, z), c, rough);
-/** Rounds off the edges of a box centred on zero by `r`. */
-function soften(g: THREE.BoxGeometry, r: number): THREE.BufferGeometry {
-  const { width, height, depth } = g.parameters, q = g.attributes.position, n = g.attributes.normal, half = [width / 2 - r, height / 2 - r, depth / 2 - r];
-  for (let i = 0; i < q.count; i++) { const p = [q.getX(i), q.getY(i), q.getZ(i)], c = p.map((v, k) => clamp(v, -half[k], half[k])), d = new THREE.Vector3(p[0] - c[0], p[1] - c[1], p[2] - c[2]); if (d.lengthSq() < 1e-12) continue; d.normalize(); q.setXYZ(i, c[0] + d.x * r, c[1] + d.y * r, c[2] + d.z * r); n.setXYZ(i, d.x, d.y, d.z); }
-  return g;
-}
-/** Straight lines through [z, value] points. */
-const line = (pts: [number, number][]) => (z: number) => { let i = 1; while (i < pts.length - 1 && z > pts[i][0]) i++; const [a, b] = [pts[i - 1], pts[i]]; return lerp(a[1], b[1], clamp((z - a[0]) / (b[0] - a[0]), 0, 1)); };
-
-/** A thin round bar between two points. */
-const rod = (a: P3, b: P3, r: number, c: number[], rough = 0.5) => { const A = new THREE.Vector3(...a), d = new THREE.Vector3(...b).sub(A), l = d.length(); return dress(new THREE.CylinderGeometry(r, r, l, 6).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())).translate(...A.addScaledVector(d, l / 2).toArray()), c, rough); };
 const L = 2.05, W = 0.81, { axle, wheel } = CAR_SIZE;
 /** Top edge of the body side: a low nose, rising to the windscreen, then nearly level to the tail. */
 const belt = line([[-L, 0.655], [-1.92, 0.70], [-1.3, 0.785], [-0.72, 0.845], [0.6, 0.875], [1.7, 0.90], [1.95, 0.885], [L, 0.86]]);
@@ -157,22 +128,7 @@ export function carGeometry(): { body: THREE.BufferGeometry; wheel: THREE.Buffer
   for (let i = 1; i < 9; i++) for (let j = 0; j < 8; j++) { const a = glassB(j / 4 - 1, i / 9), b = glassB((j + 1) / 4 - 1, i / 9); for (const p of [a, b]) p[1] -= 0.0105; parts.push(rod(a, b, 0.0016, CABIN, 0.7)); } // heated rear window
   parts.push(dress(new THREE.CylinderGeometry(0.030, 0.030, 0.008, 16).rotateX(Math.PI / 2).translate(0, 0.617, -L - 0.020), STEEL, 0.2));
 
-  // Wheels: a round-shouldered tyre with grooves, a deep dish with a polished lip, eight broad spokes, four nuts, and the brake disc behind.
-  const R = wheel, ring = (pts: number[][], c: number[], rough: number, n = 40) => dress(new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), n).rotateZ(-Math.PI / 2), c, rough), rim: THREE.BufferGeometry[] = [];
-  const shoulder = [[0.206, 0.080], [0.216, 0.095], [0.244, 0.102], [0.250, 0.0995], [0.256, 0.102], [0.274, 0.098], [0.289, 0.087], [R - 0.003, 0.072], [R, 0.056], [R, 0.030], [R - 0.006, 0.0285], [R - 0.006, 0.0215], [R, 0.020]]; // out to in
-  rim.push(ring([...shoulder.map(([x, y]) => [x, -y]), ...shoulder.slice().reverse()], RUBBER, 0.92));
-  for (const s of [-1, 1]) {
-    const face = (pts: number[][], c: number[], rough: number) => rim.push(ring(pts.map(([x, y]) => [x, y * s]), c, rough));
-    face([[0.209, 0.082], [0.208, 0.091], [0.201, 0.093], [0.195, 0.089], [0.189, 0.074], [0.187, 0.058]], STEEL, 0.16); face([[0.187, 0.058], [0.182, 0.020], [0.176, 0.002], [0.13, 0.0]], RIM, 0.45); face([[0.150, 0.012], [0.150, 0.022], [0.062, 0.022]], DISC, 0.38); face([[0.13, 0.001], [0, 0.001]], TRIM, 1);
-    for (let i = 0; i < 8; i++) {
-      const spoke = new THREE.BoxGeometry(1, 1, 1, 2, 8, 4), q = spoke.attributes.position;
-      for (let k = 0; k < q.count; k++) { const t = q.getY(k) + 0.5, w = q.getZ(k) * 2, wide = lerp(0.019, 0.0145, Math.sin(t * Math.PI)) + 0.012 * smoothstep(0.72, 1, t), front = lerp(0.060, 0.071, t * t) - 0.008 * w * w, back = front - 0.026; q.setXYZ(k, s * (q.getX(k) * s > 0.2 ? front : q.getX(k) * s < -0.2 ? back : (front + back) / 2), lerp(0.036, 0.189, t), w * wide); }
-      spoke.computeVertexNormals(); rim.push(dress(spoke.rotateX(i * Math.PI / 4), RIM, 0.30));
-    }
-    face([[0.052, 0.040], [0.052, 0.058], [0.046, 0.064], [0.026, 0.064], [0.025, 0.074], [0.020, 0.078], [0, 0.079]], RIM, 0.30);
-    for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.39; rim.push(dress(new THREE.CylinderGeometry(0.0075, 0.0075, 0.016, 6).rotateZ(Math.PI / 2).translate(s * 0.070, Math.cos(a) * 0.037, Math.sin(a) * 0.037), STEEL, 0.25)); }
-  }
-  return { body: mergeGeometries(parts)!, wheel: mergeGeometries(rim)!, heads: mergeGeometries(heads)!, tails: mergeGeometries(tails)! };
+  return { body: mergeGeometries(parts)!, wheel: wheelGeometry(), heads: mergeGeometries(heads)!, tails: mergeGeometries(tails)! };
 }
 
 /** All the writing, drawn once onto one small sheet. Each piece lies just in front of the panel it belongs to. */
@@ -196,17 +152,18 @@ function lettering(): THREE.Mesh | null {
   return new THREE.Mesh(mergeGeometries(geo)!, m);
 }
 
-/** Body on its springs, four wheels, front pair steering. `ghost` leaves off the lights and lettering. */
-export function createCarModel(material: THREE.Material, ghost = false) {
-  const { body, wheel: rim, heads, tails } = carGeometry(), root = new THREE.Group(), shell = new THREE.Mesh(body, material), meshes = [shell], C = CAR_SIZE, brake = uniform(0);
+/** Body on its springs, four wheels, front pair steering. `ghost` leaves off the lights and lettering; `other` is the rival's yellow RX-7. */
+export function createCarModel(material: THREE.Material, ghost = false, other = false) {
+  const { body, wheel: rim, heads, tails } = other ? fdGeometry() : carGeometry(), root = new THREE.Group(), shell = new THREE.Mesh(body, material), meshes = [shell], C = other ? FD_SIZE : CAR_SIZE, brake = uniform(0);
   const wheels = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([x, z]) => { const w = new THREE.Mesh(rim, material); w.position.set(x * C.track, C.wheel, z * C.axle); w.rotation.order = 'YXZ'; meshes.push(w); return w; });
   for (const m of meshes) { m.castShadow = m.receiveShadow = true; root.add(m); }
   if (!ghost) {
     const lit = (g: THREE.BufferGeometry, c: N) => { const m = new THREE.MeshBasicNodeMaterial({ fog: false }); m.colorNode = c; m.mrtNode = keepSharp; shell.add(new THREE.Mesh(g, m)); };
     // Bright in the middle of each lamp, falling off through the ribbed glass.
-    const g: N = positionGeometry, core = g.x.abs().sub(0.5).div(0.085).pow(2).add(g.y.sub(0.787).div(0.034).pow(2)).negate().exp(), bulb = g.x.abs().sub(0.4415).div(0.10).pow(2).negate().exp(), cut: N = (ribs as N).mul(0.45).add(0.62);
+    const [hx, hw, hy, hh, tx, tw] = other ? FD_LAMPS : [0.5, 0.085, 0.787, 0.034, 0.4415, 0.10];
+    const g: N = positionGeometry, core = g.x.abs().sub(hx).div(hw).pow(2).add(g.y.sub(hy).div(hh).pow(2)).negate().exp(), bulb = g.x.abs().sub(tx).div(tw).pow(2).negate().exp(), cut: N = (ribs as N).mul(0.45).add(0.62);
     lit(heads, vec3(1.5, 1.25, 0.85).mul(cut).add(vec3(9, 7.4, 4.6).mul(core))); lit(tails, vec3(0.42, 0.012, 0.014).mul(cut).add(vec3(5.5, 0.16, 0.10).mul(brake as N).mul(bulb.mul(0.8).add(0.35)).mul(cut)));
-    const text = lettering(); if (text) shell.add(text);
+    const text = !LETTERING ? null : other ? fdLettering() : lettering(); if (text) shell.add(text);
   }
   root.traverse((o) => { o.frustumCulled = false; });
   return {

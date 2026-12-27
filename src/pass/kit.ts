@@ -1,4 +1,5 @@
 // Small helpers shared by the scenery of the pass.
+import { detail, GRAIN } from '../render/detail.ts';
 import * as THREE from 'three/webgpu';
 import { attribute, float, mix, mx_noise_float, normalWorldGeometry, vec3 } from 'three/tsl';
 import type { RoadQuery, TerrainQuery } from '../core/types.ts';
@@ -24,5 +25,5 @@ export function dyed(g: THREE.BufferGeometry, c: readonly number[], shine = 0): 
 export function dyedMaterial(warm = 0.25): THREE.Material {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.85 }), dye: N = attribute('dye', 'vec4'), wear: N = mx_noise_float((worldPos as N).mul(vec3(2.3, 0.7, 2.3))).mul(0.18).add(0.95), c: N = dye.xyz.mul(mix(wear, float(1), dye.w));
   m.colorNode = c.mul((dye.w as N).oneMinus()); m.emissiveNode = c.mul(dye.w).mul(3.2).add(c.mul((dye.w as N).oneMinus()).mul((headlight as N).add(vec3(1.0, 0.62, 0.32).mul(warm).mul((normalWorldGeometry as N).y.mul(-0.3).add(0.8)))));
-  (m as N).receivedShadowNode = mountainShadow; return m;
+  (m as N).receivedShadowNode = mountainShadow; detail(m, { ...GRAIN.paint, bump: 0.12, rough: [0.88, 0.42] }); return m;
 }

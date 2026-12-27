@@ -76,7 +76,7 @@ export function buildProps(group: THREE.Group, road: RoadQuery, props: Props): (
     const name = k.split('|')[0], g = props.get(name); if (!g) continue;
     const solid = !g.getAttribute('tint'), im = new THREE.InstancedMesh(g, solid ? rock : plant, list.length), c = new THREE.Vector3().setFromMatrixPosition(list[list.length >> 1]), local = new THREE.Matrix4();
     list.forEach((m, i) => { local.copy(m); local.elements[12] -= c.x; local.elements[13] -= c.y; local.elements[14] -= c.z; im.setMatrixAt(i, local); });
-    im.position.copy(c); im.castShadow = solid; im.receiveShadow = true; im.computeBoundingSphere(); im.name = name; group.add(im);
+    im.position.copy(c); im.castShadow = solid; im.receiveShadow = true; im.computeBoundingSphere(); im.name = name; if (!solid) im.userData.reach = 230; group.add(im);
     if (!solid) plants.push({ mesh: im, full: list.length });
   }
   return (share) => { for (const p of plants) p.mesh.count = Math.max(1, Math.round(p.full * share)); };

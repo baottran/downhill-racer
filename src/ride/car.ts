@@ -227,7 +227,7 @@ export function createCarSim(road: RoadQuery, feel: DriftFeel = driftFeel({ tigh
 }
 
 /** A scripted driver for the car: brakes for bends, throws it sideways in the tight ones, balances it with taps like a player would. */
-export function carPilot(st: RideState, road: RoadQuery, out: InputState): InputState {
+export function carPilot(st: RideState, road: RoadQuery, out: InputState, lane = 0): InputState {
   const v = Math.max(st.speed, 3), look = (q: number) => road.sample(Math.min(road.length, st.s + q)).curvature;
   let brake = 0, slide = false;
   for (let q = 0; q < 220; q += 3) {
@@ -236,7 +236,7 @@ export function carPilot(st: RideState, road: RoadQuery, out: InputState): Input
     if (tight && q < v * 0.35 && v * v * k > 0.7 * G) slide = true;
     if (want > (st.brake > 0.5 ? 0.06 : 0.4)) brake = 1;
   }
-  const now = look(0), need = now * v * v, want = look(v * 0.12) * v * v - st.yaw * v * 2.8 - st.d * 1.8;
+  const now = look(0), need = now * v * v, want = look(v * 0.12) * v * v - st.yaw * v * 2.8 - (st.d - lane) * 1.8;
   const free = lerp(CAR.follow, D.follow, st.slide) * need - st.yaw * v * 1.2;
   out.steer = clamp((want - free) / (lerp(CAR.authority, D.authority, st.slide) * G), -1, 1);
   if (st.slideDir) { // keep the angle near the sweet spot; straighten up when the bend is over

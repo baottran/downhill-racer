@@ -8,7 +8,7 @@ import { handling } from './sim.ts';
 const MARGIN = 0.88, BRAKE_AT = 0.16, TIGHT = 1 / 60;
 let scratch: RoadSample | undefined;
 
-export function autopilot(st: RideState, road: RoadQuery, out: InputState): InputState {
+export function autopilot(st: RideState, road: RoadQuery, out: InputState, lane = 0): InputState {
   const v = Math.max(st.speed, 3), look = (q: number) => (scratch = road.sample(st.s + q, scratch)).curvature;
   let slide = false, brake = 0, tuck = true;
   for (let q = 0; q < 210; q += 3) {
@@ -23,9 +23,9 @@ export function autopilot(st: RideState, road: RoadQuery, out: InputState): Inpu
   if (slide) brake = 0;
   tuck &&= !brake && !slide;
 
-  // Steer for the centre line, allowing for the help the board already gives.
+  // Steer for the centre line, or a lane beside it, allowing for the help the board already gives.
   const now = look(0), ahead = look(v * 0.12), h = handling(st);
-  const want = ahead * v * v - st.yaw * v * 2.6 - st.d * 1.6;
+  const want = ahead * v * v - st.yaw * v * 2.6 - (st.d - lane) * 1.6;
   out.steer = clamp((want - now * v * v * h.follow + st.yaw * v * lerp(T.steer.alignFree, T.steer.alignSteering, Math.abs(st.lean))) / h.authority, -1, 1);
   out.slide = slide; out.brake = brake; out.tuck = tuck ? 1 : 0;
   return out;
