@@ -10,8 +10,8 @@ import { FD_LAMPS, FD_SIZE, fdGeometry, fdLettering } from './fd.ts';
 
 type N = any;
 export const CAR_SIZE = { wide: 0.81, long: 2.05, wheel: 0.30, axle: 1.2, track: 0.70 };
-/** Door lettering, badges and number plate. Fine for playing at home; set to false before putting the game online. */
-export const LETTERING = true;
+/** Door lettering, badges and number plates on both cars. Off because the game is public; turn on only for playing at home. */
+export const LETTERING = false;
 const SILL = 0.185, TWO_TONE = 0.475, ARCH = 0.365;
 
 const L = 2.05, W = 0.81, { axle, wheel } = CAR_SIZE;

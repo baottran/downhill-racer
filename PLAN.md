@@ -167,7 +167,7 @@ A second vehicle, picked in the start menu (`vehicle` in settings, `&drive=86` f
 
 - **Physics:** `src/ride/car.ts` writes the same `RideState` as the board: `tuck` is the throttle, `slideAngle` the drift angle, `multiplier` the combo.
   Balanced drifting: a tap of the handbrake (or brake while turning in) starts it, throttle keeps it, steering sets the angle. It never spins.
-- **Model:** `src/car/body.ts`, built in code from the user's pictures. Turn `LETTERING` off before the game goes online: the badges and door text are not ours.
+- **Model:** `src/car/body.ts`, built in code from the user's pictures. `LETTERING` is off because the game is public: the badges and door text are not ours.
 - Paint: `src/car/paint.ts`. Gloss mirrors the sky; the windows are opaque panels whose shader works out the cabin behind them (seats, driver, light through the far windows), so nothing see-through is drawn. `KIND` marks glass and lamp parts.
 - Tyre smoke and skid marks: `src/car/tyres.ts`, on both tracks, driven by how hard the tyres slide (`scrub`).
 - **Still to do:** sparks, engine and tyre sound (it uses the board's sounds for now), headlight glow on the road.
