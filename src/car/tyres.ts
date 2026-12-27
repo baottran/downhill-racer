@@ -15,7 +15,8 @@ const seeThrough = () => mrt({ normal: vec4(0), velocity: vec4(0) }) as N;
 /** How hard the tyres are sliding, 0-1. */
 export const scrub = (r: RideState): number => r.mode === 'crashed' ? 0 : clamp((Math.abs(r.slideAngle) - 0.16) / 0.42, 0, 1) * clamp((r.speed - 5) / 11, 0, 1) * r.slide;
 
-export function createTyres(parent: THREE.Object3D) {
+/** `theirs`: the rival's, which the player drives through. */
+export function createTyres(parent: THREE.Object3D, theirs = false) {
   const rand = rng(86), C = CAR_SIZE;
   // Smoke: a fixed pool of soft puffs, drawn in one call.
   const p = new Float64Array(PUFFS * 3), v = new Float32Array(PUFFS * 3), age = new Float32Array(PUFFS).fill(9), life = new Float32Array(PUFFS).fill(1), big = new Float32Array(PUFFS), thick = new Float32Array(PUFFS);
@@ -24,7 +25,7 @@ export function createTyres(parent: THREE.Object3D) {
   sm.positionNode = a.xyz; sm.scaleNode = a.w;
   const u: N = (uv() as N).sub(0.5).mul(2), swirl = mx_noise_float(vec3(u.mul(1.35), b.y.add((time as N).mul(0.35)))).mul(0.7).add(mx_noise_float(vec3(u.mul(3.4), b.y.mul(2))).mul(0.3)), eye = (positionWorld as N).sub(cameraPosition).length();
   sm.colorNode = mix((atmo.zenith as N).mul(0.40).add((atmo.horizon as N).mul(0.50)), (atmo.horizon as N).mul(1.05).add((atmo.zenith as N).mul(0.15)).add((atmo.glow as N).mul(0.14)), smoothstep(-0.7, 0.7, u.y.add(swirl))).add((manga as N).mul(smoothstep(-0.55, 0.0, u.y.add(swirl))).mul(1.1)); // in manga, white clouds
-  sm.opacityNode = smoothstep(1, 0.1, u.length().sub(swirl.mul(0.6))).mul(smoothstep(1, 0.75, u.length())).mul(mix(b.x, b.x.mul(2.6).clamp(), manga)).mul(smoothstep(1.3, 3.8, eye)); // thins out before it reaches the lens
+  sm.opacityNode = smoothstep(1, 0.1, u.length().sub(swirl.mul(0.6))).mul(smoothstep(1, 0.75, u.length())).mul(mix(b.x, b.x.mul(theirs ? 0.9 : 1.9).clamp(), manga)).mul(mix(smoothstep(1.3, 3.8, eye), theirs ? smoothstep(8, 18, eye) : smoothstep(2.5, 8.5, eye), manga)); // thins out before it reaches the lens. In manga it is flat white, and would hide the player's car: thinner in front of it, the rival's above all
   sm.mrtNode = mrt({ normal: vec4(0), velocity: vec4(0, 0, 0, sm.opacityNode as N) }) as N; // dense smoke also hides the ink lines of what it covers
   const smoke = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), sm, PUFFS), I = new THREE.Matrix4(); for (let i = 0; i < PUFFS; i++) smoke.setMatrixAt(i, I);
   smoke.count = 0; smoke.frustumCulled = false; smoke.renderOrder = 4; smoke.name = 'tyre smoke'; parent.add(smoke);
